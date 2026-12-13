@@ -316,7 +316,7 @@ pub fn draw(ctx: &mut Ctx) {
 
     // Scale and hints along the bottom.
     let mut hx = left;
-    for (key, action) in [("Drag", "orbit"), ("Scroll", "zoom to pointer"), ("Click", "select"), ("Esc", "back"), ("F11", "fullscreen")] {
+    for (key, action) in [("Drag", "orbit"), ("Scroll", "zoom to pointer"), ("Click", "select"), ("Esc", "back"), ("M", "sound"), ("F11", "fullscreen")] {
         hx = hint(ctx, bold, reg, hx, bottom, key, action);
     }
     ctx.draw.text(UI, vec2(right, bottom + 4.0), 13.0, FAINT, format!("View  {}", distance(view.dist))).align(1.0).font(reg);

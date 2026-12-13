@@ -2,6 +2,7 @@
 
 use fowlr::prelude::*;
 
+mod audio;
 mod bodies;
 mod cam;
 mod gfx;
@@ -40,9 +41,10 @@ fn init(app: &mut App) {
     app.resource(bodies::Bodies::default());
     app.resource(pick::Picks::default());
     app.resource(hud::Hud::default());
+    app.resource(audio::Audio::default());
     app.startup(startup);
     app.update(dev_tools);
-    app.screen(Scene::Space).update(cam::update).update(render).update(pick::update).update(hud::draw);
+    app.screen(Scene::Space).update(cam::update).update(render).update(pick::update).update(audio::update).update(hud::draw);
     app.start(Scene::Space);
 }
 
