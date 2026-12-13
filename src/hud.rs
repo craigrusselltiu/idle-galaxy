@@ -459,7 +459,7 @@ pub fn draw(ctx: &mut Ctx) {
 
 /// The help card: the controls and how the Frontier works. Any click closes it.
 fn help(ctx: &mut Ctx, (reg, bold): (Font, Font)) {
-    let (w, h) = (760.0, 600.0);
+    let (w, h) = (760.0, 630.0);
     let (x, y) = (960.0 - w * 0.5, 540.0 - h * 0.5);
     let view_ui = ctx.view(UI);
     let screen = Rect::new((1920.0 - view_ui.x) * 0.5, (1080.0 - view_ui.y) * 0.5, view_ui.x, view_ui.y);
@@ -479,6 +479,7 @@ fn help(ctx: &mut Ctx, (reg, bold): (Font, Font)) {
         ("Enter", "travel to the selection"),
         ("Esc", "back out a level"),
         ("G", "the whole galaxy"),
+        ("H", "home: a planet you hold"),
         ("C", "copy an address to share"),
         ("V", "fly to a copied address"),
         ("P", "photo mode"),

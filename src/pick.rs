@@ -93,9 +93,9 @@ pub fn update(ctx: &mut Ctx) {
     let enter = ctx.input.pressed(Key::Enter) && !typing;
     // Esc closes the help card first (the interface handles that).
     let help = ctx.world.res::<crate::hud::Hud>().help;
-    let back = ctx.input.pressed(Key::Escape) && !typing && !help;
+    let back = (ctx.input.pressed(Key::Escape) || ctx.input.pressed(Key::Backspace)) && !typing && !help;
     let key = |k: Key| ctx.input.pressed(k) && !typing;
-    let (galaxy, copy, paste) = (key(Key::G), key(Key::C), key(Key::V));
+    let (galaxy, copy, paste, home) = (key(Key::G), key(Key::C), key(Key::V), key(Key::H));
     let now = ctx.time;
     let (hover, selected, disc, last_click) = {
         let p = ctx.world.res::<Picks>();
@@ -175,6 +175,17 @@ pub fn update(ctx: &mut Ctx) {
         match ctx.host.clipboard().and_then(|text| resolve(&mut ctx.world.res_mut::<Universe>(), &text)) {
             Some(to) => go = Some((to, true)),
             None => ctx.world.res_mut::<Frontier>().say("No address on the clipboard", false, time),
+        }
+    }
+    // Home: the first planet you claimed.
+    if home {
+        let first = {
+            let fr = ctx.world.res::<Frontier>();
+            fr.places.values().filter(|p| fr.mine(p)).map(|p| p.addr.clone()).min()
+        };
+        match first.and_then(|a| resolve(&mut ctx.world.res_mut::<Universe>(), &a)) {
+            Some(to) => go = Some((to, true)),
+            None => ctx.world.res_mut::<Frontier>().say("No home yet: claim a planet first", false, time),
         }
     }
     if let Some((to, arrive)) = go {

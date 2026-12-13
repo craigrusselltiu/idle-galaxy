@@ -21,7 +21,7 @@ game.
 
 ## 2. Scales and the camera
 
-Planned.
+Built for the galaxy, system and planet scales. The surface scale is Planned.
 
 | Scale | Unit in game code | What you see | Origin of the camera frame |
 |---|---|---|---|
@@ -41,7 +41,7 @@ Planned.
 
 ## 3. The universe
 
-Planned.
+Built, except moons (Planned).
 
 - **Seed.** One 64-bit seed for the galaxy. Every value below is a pure function of the seed
   and an address, using a fixed hash (no platform random source), so it is identical on every
@@ -57,13 +57,16 @@ Planned.
 - **Planets.** Up to nine per star, each with an orbit, a day length, an axial tilt, and a
   type: terran, ocean, desert, arctic, lava, toxic, barren, gas giant or ice giant. Type sets
   the terrain, palette, atmosphere, clouds, rings and resources. Planets can have moons.
-- **Addresses.** `<sector>-<star>[-<planet>[-<moon>]]`, written as short base-32 groups
-  such as `K7Q2-9F-03`. `C` copies the address of the current place, `V` travels to the
-  address on the clipboard.
+- **Addresses.** `SSSS-SSSS-II[-P]`: eight base-32 letters for the sector, two for the star
+  and the planet's number from 1, such as `11YR-021E-01-4`. Reading one forgives case and
+  look-alike letters (`O` for `0`, `I` and `L` for `1`, `U` for `V`). `C` copies the address
+  of the selection (or of where you are), `V` travels to the address on the clipboard, and
+  the inspector shows it with a Copy button.
 
 ## 4. Rendering
 
-Planned. Everything is drawn by Cosmos's own WGSL shaders through Fowlr's game meshes,
+Built: sky, stars, bodies and atmosphere, and a final pass with lens fringing, vignette and
+grain. Planned: glow, bloom, lens flare, surface terrain. Everything is drawn by Cosmos's own WGSL shaders through Fowlr's game meshes,
 offscreen layers and final pass. The engine is not changed.
 
 | Pass | What it draws | Notes |
@@ -90,26 +93,33 @@ offscreen layers and final pass. The engine is not changed.
 
 ## 5. Sound
 
-Planned. Every sound is synthesised by `tools/sfx` and committed as Ogg or WAV under
-`assets/audio/`; none is downloaded.
+Every sound is synthesised by `tools/sfx/make.py` and committed as Ogg under
+`assets/sounds/`; none is downloaded.
 
-- An ambient score whose layers cross-fade with scale: deep space, system, orbit, surface.
-- Interface sounds for hover, select, travel, arrival, claim and timer completion.
-- Travel: a rising whoosh whose pitch follows speed; a soft boom on arrival.
-- Surface: wind whose strength follows atmosphere density, footsteps and jetpack.
+- Built: two seamless 64-second ambient beds, deep space and system, that cross-fade with
+  scale. Orbit and surface beds are Planned.
+- Built: interface sounds for hover, select, back, travel and arrival, and Frontier sounds
+  for discovery, claim, build, collect, a finished module and a refusal.
+- `M` mutes and unmutes everything.
+- Planned: travel whoosh whose pitch follows speed; surface wind, footsteps and jetpack.
 
 ## 6. Interface
 
-Planned.
+Built.
 
-- **Breadcrumb** at the top left: Galaxy > Sector > Star > Planet. Each crumb travels there.
-- **Inspector** on the right for the selected object: name, class, discoverer, owner, facts,
-  resources and actions. It slides in on selection and out on deselection.
-- **Hover labels** on stars and planets, with the distance.
-- **Frontier bar** at the top right: resources, with a fill bar for each storage, and timers.
-- **Photo mode** (`P`): hides the interface, frees the camera and offers exposure, field
-  of view and a capture button.
-- **Help** (`F1`): every key in one overlay.
+- **Breadcrumb** at the top left: Galaxy > Star > Planet (or Deep space). Clicking a crumb
+  travels there.
+- **Inspector** on the right for the selected object: name, class, address, facts,
+  discoverer, owner, resources and actions. It slides in on selection and out on
+  deselection.
+- **Hover labels** on stars and planets. Planets too small to see get a ring marker and a
+  name; markers and labels that would overlap are left out.
+- **Frontier bar** at the top right: your colour and call sign (click it to change it), how
+  many pilots are online, and your five resources. Results of actions appear as a toast
+  above the hints.
+- **Photo mode** (`P`): hides the whole interface until `P` is pressed again.
+- **Help** (`F1`): the controls and how the Frontier works, in one card. It opens by itself
+  on a first run; a click, `F1` or `Esc` closes it.
 - Typography from shipped fonts; one accent colour; motion on every state change, 150 to
   300 ms, eased.
 
@@ -121,42 +131,53 @@ Planned.
 | Wheel | Zoom (logarithmic) |
 | Click | Select |
 | Double-click, `Enter` | Travel to the selection |
-| `Esc`, `Backspace` | Up one scale; closes an open panel first |
-| `M` | Galaxy view |
-| `H` | Travel home (your first claimed planet) |
+| `Esc`, `Backspace` | Clears the selection, else up one scale; closes the help first |
+| `G` | Galaxy view |
+| `H` | Travel home (a planet you hold) |
 | `C` / `V` | Copy address / travel to the address on the clipboard |
-| `Tab` | Cycle nearby objects |
 | `P` | Photo mode |
+| `M` | Sound on or off |
 | `F1` | Help |
 | `F11` | Fullscreen |
-| On a surface: `W` `A` `S` `D`, `Space`, `Shift`, right drag | Walk, jetpack, run, look |
+| On a surface: `W` `A` `S` `D`, `Space`, `Shift`, right drag | Walk, jetpack, run, look (Planned) |
+
+Keys do nothing while a text field has the keyboard.
 
 ## 7. Frontier (online)
 
-Planned. A small server holds what players change; the universe itself is never sent,
-because every client generates it from the seed.
+Built. A small server holds what players change; the universe itself is never sent,
+because every client generates it from the seed, and the server checks every address
+against the seed.
 
-- **Pilots.** The first run creates an anonymous pilot: a random token stored locally, and a
-  call sign the player picks.
-- **Discovery.** The first pilot to reach a star or planet is its discoverer and can name it
-  once. Names are shown to everyone. Names are 3 to 24 letters, digits, spaces and hyphens.
-- **Claims.** A pilot can claim an unclaimed planet they are orbiting. The first claim is
-  free; each further claim costs resources and must be within jump range of an existing one.
-- **Bases.** A claimed planet has slots for modules: Extractor (the planet's resource),
-  Solar array (energy, stronger near hot stars), Silo (storage), Habitat (raises the slot
-  count) and Beacon (raises jump range). Building or upgrading takes real time: minutes at
-  first, hours later.
+- **Pilots.** The first run creates an anonymous pilot: a random token stored at
+  `%APPDATA%\Cosmos\pilot.token` (or `$HOME/Cosmos`), a colour, and a call sign such as
+  `Pilot-7`. Clicking the call sign changes it (3 to 16 letters, digits and hyphens, unique);
+  what the pilot found and holds carries the new name.
+- **Discovery.** The first pilot to come within a light year of a star or planet after
+  travelling there is its discoverer and can name it once, from the inspector. Names are
+  shown to everyone in place of the catalogue name, which moves to the subtitle. Names are
+  3 to 24 letters, digits, spaces and hyphens.
+- **Claims.** A pilot can claim an unclaimed planet they are orbiting (within a light year).
+  The first claim is free; each further claim costs resources and must lie within jump
+  range of a planet they hold.
+- **Bases.** A claimed planet starts with 3 slots for modules: Extractor (the planet's
+  resource), Solar array (energy, stronger near hot stars), Silo (+500 storage a level),
+  Habitat (+2 slots a level) and Beacon (+50 ly jump range a level). Modules go to level 5.
+  Building or upgrading takes real time: a minute or more at first, hours at the top.
 - **Resources.** Ore, Water, Biomass, Helium-3 and Energy. Production accrues while you are
-  away, up to storage, so a full silo is a reason to return.
-- **Jump range.** Travel beyond a set distance from your claims costs Helium-3, so resources
-  widen how far you can explore.
-- **Presence.** Pilots online appear as moving lights with trails, in the galaxy view and in
-  the same system, and their call sign on hover. Positions are sent about twice a second and
-  smoothed.
-- **The map.** Claimed systems glow in their owner's colour in the galaxy view.
-- **Offline.** Without the server the whole universe still works; Frontier panels say so.
-- The server is local by default (`127.0.0.1:7777`). Hosting it publicly is a separate,
-  explicit step.
+  away, up to storage (300 each, more with silos); Collect moves it into your bank. A
+  sound plays when a module finishes.
+- **Jump range.** 80 ly plus 50 ly for each Beacon level, measured from any planet you hold.
+  It limits claims only; travel is free everywhere.
+- **Presence.** Pilots online appear as lights in their colour, eased between syncs, with a
+  fading trail, their call sign and what they are looking at. Clicking one selects that
+  place. Positions are sent twice a second.
+- **The map.** Claimed systems wear a ring in their owner's colour; claimed planets' markers
+  take it too.
+- **Offline.** Without the server the whole universe still works; Frontier panels say so,
+  and the game reconnects by itself every few seconds.
+- The server is local by default (`127.0.0.1:7777`; `COSMOS_SERVER` changes it). Hosting it
+  publicly is a separate, explicit step.
 
 ## 8. Project layout
 
@@ -166,9 +187,12 @@ because every client generates it from the seed.
 | `crates/cosmos_core` | Seeded generation, noise, orbits, addresses; optimised even in development builds |
 | `crates/cosmos_proto` | Messages between the game and the server |
 | `server/` | The Frontier server |
-| `assets/shaders/` | WGSL |
-| `assets/audio/` | Synthesised sound |
+| `shaders/` | WGSL sources; `assets/shaders/` holds them assembled |
+| `assets/sounds/` | Synthesised sound |
+| `assets/fonts/` | Inter, the interface type |
 | `tools/sfx` | The sound synthesiser |
+| `tools/capture` | Hidden-desktop runs: screenshots, scripted journeys, frame-rate samples |
+| `tools/frontier` | Test pilots for the server |
 | `fowlr` | A link to the Fowlr checkout the game builds against; `fowlr.rev` names its revision |
 
 ## 9. Not in the game
