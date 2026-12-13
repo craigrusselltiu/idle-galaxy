@@ -10,13 +10,21 @@ use fowlr::{Mesh, MeshCmd, MeshVertex};
 /// 0 eye (kly) and time, 1 right and tan x, 2 up and tan y, 3 forward and exposure,
 /// 4 galaxy map extent and spare.
 pub fn camera_rows(view: &View, time: f32, exposure: f32) -> Vec<[f32; 4]> {
+    let eye = view.eye.galaxy();
     vec![
-        [view.eye[0] as f32, view.eye[1] as f32, view.eye[2] as f32, time],
+        [eye.x as f32, eye.y as f32, eye.z as f32, time],
         [view.right.x, view.right.y, view.right.z, view.tan_x],
         [view.up.x, view.up.y, view.up.z, view.tan_y],
         [view.fwd.x, view.fwd.y, view.fwd.z, exposure],
-        [cosmos_core::galaxy::MAP_EXTENT, 0.0, 0.0, 0.0],
+        [cosmos_core::galaxy::MAP_EXTENT, sky_gain(view), 0.0, 0.0],
     ]
+}
+
+/// How bright the galaxy's diffuse light is drawn: full from outside, dimmed as the eye adapts
+/// to stars and planets up close.
+pub fn sky_gain(view: &View) -> f32 {
+    let d = (view.dist / cosmos_core::units::M_PER_KLY) as f32;
+    0.12 + 0.88 * cosmos_core::galaxy::smoothstep(0.02, 6.0, d).sqrt()
 }
 
 /// Two triangles covering clip space, for passes that draw every pixel.

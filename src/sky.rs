@@ -71,13 +71,16 @@ pub fn draw(ctx: &mut Ctx, view: &View, exposure: f32) {
     ctx.draw.view3(volume);
 
     // The brightest stars, as points.
-    let vp = view.view_projection(0.001);
+    let vp = view.view_projection(1e-9);
+    // The sampled stars stand in for the galaxy's light from afar; up close the real
+    // neighbours take over.
+    let far = cosmos_core::galaxy::smoothstep(1.5, 6.0, (view.dist / cosmos_core::units::M_PER_KLY) as f32);
     let settings = billboard::Settings {
-        eye: view.eye,
+        eye: view.eye.galaxy().to_array(),
         view_projection: vp.to_cols_array(),
         px: [view.px.x, view.px.y],
         reference: 40.0,
-        gain: 0.5,
+        gain: 0.5 * far,
         near_fade: 0.0,
     };
     let mesh = {

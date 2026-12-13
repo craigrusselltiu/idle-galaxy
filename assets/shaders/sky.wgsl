@@ -275,7 +275,8 @@ fn mesh(in: MeshInput) -> vec4<f32> {
     let jitter = fract(52.9829189 * fract(dot(px, vec2<f32>(0.06711056, 0.00583715))));
     let g = galaxy_light(eye, rd, jitter, 80);
 
-    var light = g.rgb * 0.38;
+    // numbers[4].y: the eye's adaptation; inside the disc the band stays faint.
+    var light = g.rgb * 0.38 * fowlr_view.numbers[4].y;
     // Background stars and a faint cosmic glow, dimmed where the galaxy's dust hides them.
     let stars = star_layer(rd, 300.0, 3u, 0.22, 0.5) + star_layer(rd, 90.0, 5u, 0.3, 1.0);
     light += stars * g.a;
