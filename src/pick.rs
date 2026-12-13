@@ -87,8 +87,9 @@ pub fn update(ctx: &mut Ctx) {
     let released = ctx.input.mouse_released(Mouse::Left) && !ctx.ui.busy();
     let dragged = ctx.world.res::<Cam>().drag_travel > 4.0;
     let scroll_in = ctx.input.scroll > 0.0 && !ctx.ui.busy();
-    let enter = ctx.input.pressed(Key::Enter);
-    let back = ctx.input.pressed(Key::Escape);
+    let typing = ctx.ui.keyboard_owned();
+    let enter = ctx.input.pressed(Key::Enter) && !typing;
+    let back = ctx.input.pressed(Key::Escape) && !typing;
     let now = ctx.time;
     let (hover, selected, disc, last_click) = {
         let p = ctx.world.res::<Picks>();

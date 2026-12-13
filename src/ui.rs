@@ -4,6 +4,7 @@
 
 use crate::UI;
 use fowlr::prelude::*;
+use fowlr::{Hit, Ui};
 
 const PANEL: f32 = 0.0;
 const RING: f32 = 1.0;
@@ -39,6 +40,32 @@ pub fn ring(ctx: &mut Ctx, at: Vec2, r: f32, width: f32, edge: Color, fill: Colo
 pub fn dot(ctx: &mut Ctx, at: Vec2, r: f32, color: Color) {
     let s = r * 2.0;
     shape(ctx, Rect::new(at.x - r, at.y - r, s, s), DOT, 0.0, color, color, 0.0, 0.0);
+}
+
+/// Covers a rectangle so the scene under it is not hovered or clicked.
+pub fn block(ctx: &mut Ctx, rect: Rect) {
+    ctx.ui.block(ctx.input, UI, rect, 0.0);
+}
+
+/// A button: a rounded pill with a centred label, lit on hover. Clicks count only when
+/// `enabled`.
+pub fn button(ctx: &mut Ctx, key: &str, rect: Rect, label: &str, font: Font, enabled: bool, alpha: f32) -> Hit {
+    let id = Ui::id(key);
+    let mut hit = ctx.ui.hit(ctx.input, id, UI, rect, 1.0);
+    let accent = Color::rgba(0.48, 0.78, 1.0, 1.0);
+    let (fill, edge, text) = if !enabled {
+        (Color::rgba(1.0, 1.0, 1.0, 0.03 * alpha), Color::rgba(1.0, 1.0, 1.0, 0.08 * alpha), Color::rgba(0.7, 0.75, 0.85, 0.35 * alpha))
+    } else if hit.held {
+        (Color::rgba(0.48, 0.78, 1.0, 0.32 * alpha), Color::rgba(0.48, 0.78, 1.0, 0.8 * alpha), Color::rgba(1.0, 1.0, 1.0, alpha))
+    } else if hit.hovered {
+        (Color::rgba(0.48, 0.78, 1.0, 0.2 * alpha), Color::rgba(0.48, 0.78, 1.0, 0.65 * alpha), Color::rgba(1.0, 1.0, 1.0, alpha))
+    } else {
+        (Color::rgba(0.48, 0.78, 1.0, 0.1 * alpha), Color::rgba(0.48, 0.78, 1.0, 0.35 * alpha), Color { a: alpha, ..accent })
+    };
+    panel(ctx, rect, rect.h * 0.5, fill, edge);
+    ctx.draw.text(UI, vec2(rect.x + rect.w * 0.5, rect.y + rect.h * 0.5 - 7.5), 13.0, text, label).align(0.5).font(font);
+    hit.clicked &= enabled;
+    hit
 }
 
 /// A thin bar filled to `progress` (0 to 1).

@@ -1,6 +1,7 @@
 //! The interface layer: where you are, what you point at, what you picked.
 
 use crate::cam::{Cam, View};
+use crate::frontier::Frontier;
 use crate::pick::Picks;
 use crate::ui;
 use crate::universe::{Focus, Universe, GALAXY, PLANET, POINT, STAR};
@@ -18,6 +19,9 @@ pub struct Hud {
     pub card_for: Option<Focus>,
     #[fowlr(skip)]
     pub fonts: Option<(Font, Font)>,
+    /// The name typed so far for a world you discovered.
+    #[fowlr(skip)]
+    pub draft: String,
 }
 
 /// The view the scene was drawn with this frame.
@@ -27,12 +31,12 @@ pub struct Frame {
     pub view: Option<View>,
 }
 
-const WHITE: Color = Color { r: 0.96, g: 0.97, b: 1.0, a: 0.96 };
-const DIM: Color = Color { r: 0.70, g: 0.78, b: 0.92, a: 0.62 };
-const FAINT: Color = Color { r: 0.70, g: 0.78, b: 0.92, a: 0.34 };
-const ACCENT: Color = Color { r: 0.48, g: 0.78, b: 1.0, a: 1.0 };
-const GLASS: Color = Color { r: 0.035, g: 0.05, b: 0.085, a: 0.66 };
-const EDGE: Color = Color { r: 0.62, g: 0.74, b: 1.0, a: 0.16 };
+pub const WHITE: Color = Color { r: 0.96, g: 0.97, b: 1.0, a: 0.96 };
+pub const DIM: Color = Color { r: 0.70, g: 0.78, b: 0.92, a: 0.62 };
+pub const FAINT: Color = Color { r: 0.70, g: 0.78, b: 0.92, a: 0.34 };
+pub const ACCENT: Color = Color { r: 0.48, g: 0.78, b: 1.0, a: 1.0 };
+pub const GLASS: Color = Color { r: 0.035, g: 0.05, b: 0.085, a: 0.66 };
+pub const EDGE: Color = Color { r: 0.62, g: 0.74, b: 1.0, a: 0.16 };
 
 pub fn distance(m: f64) -> String {
     if m < 1.0e9 {
@@ -134,17 +138,66 @@ fn fade(c: Color, a: f32) -> Color {
     Color { a: c.a * a, ..c }
 }
 
-fn width(ctx: &mut Ctx, text: &str, font: Font, size: f32) -> f32 {
+pub fn text_width(ctx: &mut Ctx, text: &str, font: Font, size: f32) -> f32 {
     ctx.text_size(UI, &TextBlock::new(text, font, size, WHITE), f32::INFINITY).x
+}
+
+/// A discoverer's name, when it has one, over the catalogue name (kept in the subtitle).
+fn named(fr: &Frontier, f: &Focus, (name, sub): (String, String)) -> (String, String) {
+    match fr.place(f).and_then(|p| p.name.clone()) {
+        Some(given) => (given, if sub.is_empty() { name } else { format!("{name}  ·  {sub}") }),
+        None => (name, sub),
+    }
+}
+
+/// The pilot and their bank at the top right; a toast above the hints.
+fn frontier_bar(ctx: &mut Ctx, (reg, bold): (Font, Font), right: f32, top: f32, time: f32) {
+    let (online, callsign, colour, bank, others, toast) = {
+        let f = ctx.world.res::<Frontier>();
+        (f.online && f.pilot != 0, f.callsign.clone(), f.colour, f.bank, f.pilots.len(), f.toast.clone())
+    };
+    if !online {
+        ui::dot(ctx, vec2(right - 6.0, top + 12.0), 6.0, Color::rgba(0.7, 0.75, 0.85, 0.35));
+        ctx.draw.text(UI, vec2(right - 18.0, top + 4.0), 13.0, FAINT, "Frontier offline").align(1.0).font(reg);
+    } else {
+        // Resources, right to left, then the pilot.
+        let mut x = right;
+        for i in (0..5).rev() {
+            let text = format!("{:.0}", bank[i].floor());
+            let tw = text_width(ctx, &text, bold, 14.0);
+            ctx.draw.text(UI, vec2(x - tw, top + 3.0), 14.0, WHITE, text).font(bold);
+            ui::dot(ctx, vec2(x - tw - 11.0, top + 12.0), 6.0, crate::inspector::RES_COLOURS[i]);
+            x -= tw + 34.0;
+        }
+        let pulse = 0.75 + 0.25 * (time * 2.0).sin();
+        let who = if others > 0 { format!("{callsign}   ·   {others} online") } else { callsign };
+        ctx.draw.text(UI, vec2(x - 6.0, top + 3.0), 14.0, DIM, who.as_str()).align(1.0).font(reg);
+        let ww = text_width(ctx, &who, reg, 14.0);
+        ui::dot(ctx, vec2(x - ww - 18.0, top + 12.0), 7.0, Color::rgba(colour[0], colour[1], colour[2], pulse));
+    }
+    // A toast, fading after a few seconds.
+    if let Some((text, at, good)) = toast {
+        let age = time - at;
+        if age < 3.5 {
+            let a = (age / 0.15).min(1.0) * (1.0 - ((age - 2.8) / 0.7).clamp(0.0, 1.0));
+            let view_ui = ctx.view(UI);
+            let cx = 960.0;
+            let y = (1080.0 + view_ui.y) * 0.5 - 140.0 + (1.0 - a) * 8.0;
+            let w = text_width(ctx, &text, bold, 15.0) + 48.0;
+            let tint = if good { ACCENT } else { Color::rgba(1.0, 0.55, 0.45, 1.0) };
+            ui::panel(ctx, Rect::new(cx - w * 0.5, y, w, 38.0), 19.0, fade(GLASS, a), fade(tint, 0.5 * a));
+            ctx.draw.text(UI, vec2(cx, y + 10.0), 15.0, fade(WHITE, a), text).align(0.5).font(bold);
+        }
+    }
 }
 
 /// A key cap followed by what it does; returns the x after it.
 fn hint(ctx: &mut Ctx, bold: Font, reg: Font, x: f32, y: f32, key: &str, action: &str) -> f32 {
-    let kw = width(ctx, key, bold, 12.0) + 14.0;
+    let kw = text_width(ctx, key, bold, 12.0) + 14.0;
     ui::panel(ctx, Rect::new(x, y, kw, 22.0), 5.0, Color::rgba(1.0, 1.0, 1.0, 0.06), Color::rgba(1.0, 1.0, 1.0, 0.18));
     ctx.draw.text(UI, vec2(x + 7.0, y + 4.0), 12.0, DIM, key).font(bold);
     ctx.draw.text(UI, vec2(x + kw + 8.0, y + 4.0), 13.0, FAINT, action).font(reg);
-    x + kw + 8.0 + width(ctx, action, reg, 13.0) + 22.0
+    x + kw + 8.0 + text_width(ctx, action, reg, 13.0) + 22.0
 }
 
 pub fn draw(ctx: &mut Ctx) {
@@ -176,24 +229,30 @@ pub fn draw(ctx: &mut Ctx) {
     let time = ctx.time as f32;
     let dt = ctx.dt.min(0.1);
 
+    let fr = ctx.world.res::<Frontier>();
     let mut uni = ctx.world.res_mut::<Universe>();
     let mut crumbs = vec!["Galaxy".to_string()];
     if focus.kind == POINT {
         crumbs.push("Deep space".into());
     }
     if focus.kind >= STAR {
-        crumbs.push(describe(&mut uni, &Focus::star(focus.star_id())).0);
+        let star = Focus::star(focus.star_id());
+        crumbs.push(named(&fr, &star, describe(&mut uni, &star)).0);
     }
     if focus.kind == PLANET {
-        crumbs.push(describe(&mut uni, &focus).0);
+        crumbs.push(named(&fr, &focus, describe(&mut uni, &focus)).0);
     }
-    let hover_text = hover.map(|h| describe(&mut uni, &h));
-    // Planets in view get a marker and a name while they are too small to see.
-    let markers: Vec<(Focus, Vec2, f32, String)> = if focus.kind >= STAR {
+    let hover_text = hover.map(|h| named(&fr, &h, describe(&mut uni, &h)));
+    // Planets in view get a marker and a name while they are too small to see; claimed ones
+    // wear their owner's colour.
+    let markers: Vec<(Focus, Vec2, f32, String, Option<[f32; 3]>)> = if focus.kind >= STAR {
         items
             .iter()
             .filter(|p| p.focus.kind == PLANET && p.radius <= 7.5)
-            .map(|p| (p.focus, p.at, p.radius, describe(&mut uni, &p.focus).0))
+            .map(|p| {
+                let owner = fr.place(&p.focus).and_then(|pl| pl.owner.as_ref()).map(|o| o.colour);
+                (p.focus, p.at, p.radius, named(&fr, &p.focus, describe(&mut uni, &p.focus)).0, owner)
+            })
             .collect()
     } else {
         Vec::new()
@@ -201,11 +260,12 @@ pub fn draw(ctx: &mut Ctx) {
     let card_for = ctx.world.res::<Hud>().card_for;
     let card_focus = selected.or(card_for);
     let card = card_focus.map(|s| {
-        let (name, sub) = describe(&mut uni, &s);
+        let (name, sub) = named(&fr, &s, describe(&mut uni, &s));
         let d = uni.place(&s, view.t).minus(&view.eye).length();
         (s, name, sub, d, facts(&mut uni, &s, view.t))
     });
     drop(uni);
+    drop(fr);
 
     // Card entrance: eases in when something is selected, out when it is cleared.
     {
@@ -229,7 +289,7 @@ pub fn draw(ctx: &mut Ctx) {
         let last = i + 1 == crumbs.len();
         let color = if last { DIM } else { FAINT };
         ctx.draw.text(UI, vec2(x, top + 34.0), 14.0, color, c.as_str()).font(reg);
-        x += width(ctx, c, reg, 14.0);
+        x += text_width(ctx, c, reg, 14.0);
         if !last {
             ctx.draw.text(UI, vec2(x + 9.0, top + 34.0), 14.0, FAINT, "›").font(reg);
             x += 26.0;
@@ -237,11 +297,12 @@ pub fn draw(ctx: &mut Ctx) {
     }
 
     // Planet markers.
-    for (f, at, _, name) in &markers {
+    for (f, at, _, name, owner) in &markers {
         let at = ui_point(ctx, *at);
         let lit = Some(*f) == hover || Some(*f) == selected;
         let a = if lit { 0.95 } else { 0.5 };
-        ui::ring(ctx, at, 9.0, 1.2, fade(ACCENT, a), fade(ACCENT, 0.05));
+        let tint = owner.map_or(ACCENT, |c| Color::rgba(c[0], c[1], c[2], 1.0));
+        ui::ring(ctx, at, 9.0, if owner.is_some() { 1.8 } else { 1.2 }, fade(tint, a), fade(tint, 0.05));
         if !lit {
             ctx.draw.text(UI, at + vec2(15.0, -8.0), 13.0, fade(DIM, 0.9), name.as_str()).font(reg);
         }
@@ -264,7 +325,7 @@ pub fn draw(ctx: &mut Ctx) {
             ui::ring(ctx, at, hover_r.max(8.0) + 5.0, 1.2, fade(WHITE, 0.8), Color::rgba(1.0, 1.0, 1.0, 0.04));
         }
         let pos = at + vec2(hover_r.max(8.0) + 18.0, -22.0);
-        let w = width(ctx, &name, bold, 16.0).max(width(ctx, &sub, reg, 12.0)) + 24.0;
+        let w = text_width(ctx, &name, bold, 16.0).max(text_width(ctx, &sub, reg, 12.0)) + 24.0;
         let h = if sub.is_empty() { 32.0 } else { 50.0 };
         ui::panel(ctx, Rect::new(pos.x, pos.y, w, h), 8.0, GLASS, EDGE);
         ctx.draw.text(UI, pos + vec2(12.0, 7.0), 16.0, WHITE, name).font(bold);
@@ -273,39 +334,12 @@ pub fn draw(ctx: &mut Ctx) {
         }
     }
 
-    // Selection card, sliding in from the right.
+    // The inspector, sliding in from the right.
     if let Some((s, name, sub, d, facts)) = card {
-        let ease = 1.0 - (1.0 - card_t).powi(3);
-        let w = 360.0;
-        let rows = facts.len() as f32;
-        let travel_row = s != focus;
-        let h = 112.0 + rows * 30.0 + if travel_row { 48.0 } else { 0.0 };
-        let x = right - w + (1.0 - ease) * 40.0;
-        let y = top;
-        let a = card_t;
-        ui::panel(ctx, Rect::new(x, y, w, h), 14.0, fade(GLASS, a), fade(EDGE, a));
-        ui::panel(ctx, Rect::new(x + 20.0, y + 24.0, 3.0, 30.0), 1.5, fade(ACCENT, a), Color::rgba(0.0, 0.0, 0.0, 0.0));
-        ctx.draw.text(UI, vec2(x + 34.0, y + 20.0), 24.0, fade(WHITE, a), name).font(bold);
-        ctx.draw.text(UI, vec2(x + 34.0, y + 52.0), 13.0, fade(DIM, a), sub).font(reg);
-        let mut ry = y + 88.0;
-        let mut row = |ctx: &mut Ctx, label: &str, value: String, progress: Option<f32>| {
-            ctx.draw.text(UI, vec2(x + 24.0, ry), 13.0, fade(FAINT, a), label).font(reg);
-            ctx.draw.text(UI, vec2(x + w - 24.0, ry), 13.0, fade(WHITE, a), value).align(1.0).font(reg);
-            if let Some(p) = progress {
-                ui::bar(ctx, Rect::new(x + 120.0, ry + 7.0, 90.0, 3.0), p, fade(Color::rgba(1.0, 1.0, 1.0, 0.1), a), fade(ACCENT, a));
-            }
-            ry += 30.0;
-        };
-        row(ctx, "Distance", distance(d), None);
-        for (label, value, progress) in facts {
-            row(ctx, label, value, progress);
-        }
-        if travel_row {
-            let by = y + h - 46.0;
-            ui::panel(ctx, Rect::new(x + 16.0, by, w - 32.0, 32.0), 8.0, fade(Color::rgba(0.48, 0.78, 1.0, 0.12), a), fade(Color::rgba(0.48, 0.78, 1.0, 0.35), a));
-            ctx.draw.text(UI, vec2(x + w * 0.5, by + 8.0), 13.0, fade(ACCENT, a), "Enter  ·  double-click to travel").align(0.5).font(bold);
-        }
+        crate::inspector::draw(ctx, (reg, bold), s, name, sub, d, facts, focus, right, top + 64.0, card_t);
     }
+
+    frontier_bar(ctx, (reg, bold), right, top, time);
 
     // Travelling: a pulsing dot under the breadcrumb.
     if travelling {

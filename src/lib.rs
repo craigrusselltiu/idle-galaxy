@@ -5,8 +5,11 @@ use fowlr::prelude::*;
 mod audio;
 mod bodies;
 mod cam;
+mod frontier;
 mod gfx;
 mod hud;
+mod inspector;
+mod net;
 mod pick;
 mod post;
 #[cfg(debug_assertions)]
@@ -42,9 +45,10 @@ fn init(app: &mut App) {
     app.resource(pick::Picks::default());
     app.resource(hud::Hud::default());
     app.resource(audio::Audio::default());
+    app.resource(frontier::Frontier::default());
     app.startup(startup);
     app.update(dev_tools);
-    app.screen(Scene::Space).update(cam::update).update(render).update(pick::update).update(audio::update).update(hud::draw);
+    app.screen(Scene::Space).update(cam::update).update(render).update(pick::update).update(frontier::update).update(audio::update).update(hud::draw);
     app.start(Scene::Space);
 }
 
@@ -100,7 +104,7 @@ fn dev_tools(ctx: &mut Ctx) {
     if ctx.frame % 30 == 0 {
         rebuild_shaders(ctx);
     }
-    if ctx.input.pressed(Key::F11) {
+    if ctx.input.pressed(Key::F11) && !ctx.ui.keyboard_owned() {
         let mut hud = ctx.world.res_mut::<hud::Hud>();
         hud.fullscreen = !hud.fullscreen;
         let on = hud.fullscreen;

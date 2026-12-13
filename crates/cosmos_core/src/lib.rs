@@ -1,6 +1,7 @@
 //! Seeded generation shared by the game and the Frontier server. Nothing here touches the
 //! engine, the disk or the network.
 
+pub mod address;
 pub mod billboard;
 pub mod galaxy;
 pub mod geometry;

@@ -144,7 +144,7 @@ def select():
     a = bell(t, 1318.5, 2.0, 1.4, 0.5) * 0.22
     b = np.zeros_like(t)
     d = int(0.07 * RATE)
-    b[d:] = bell(t[:-d], 1975.5, 2.0, 1.2, 0.6) * 0.16
+    b[d:] = bell(t[: t.size - d], 1975.5, 2.0, 1.2, 0.6) * 0.16
     return pan(a, -0.25) + pan(b, 0.25)
 
 
@@ -196,12 +196,93 @@ def arrive():
         d = int((0.12 + 0.09 * k) * RATE)
         hz = [1568, 2093, 2637, 3136, 2349, 3520, 4186][k]
         g = np.zeros_like(t)
-        g[d:] = bell(t[:-d], hz, 2.0, 0.8, 0.35) * 0.05
+        g[d:] = bell(t[: t.size - d], hz, 2.0, 0.8, 0.35) * 0.05
         s += pan(g, RNG.uniform(-0.7, 0.7))
     return s
 
 
+def claim():
+    # A rising arpeggio that opens into a held fifth, with shimmer: a flag planted.
+    t = t_axis(2.6)
+    s = np.zeros((2, t.size))
+    notes = [392.0, 493.9, 587.3, 784.0]
+    for i, hz in enumerate(notes):
+        d = int(0.09 * i * RATE)
+        tt = t[: t.size - d]
+        tone = (np.sin(2 * np.pi * hz * tt) + 0.35 * np.sin(2 * np.pi * hz * 2.001 * tt)) * env(tt, 0.01, 0.9 if i < 3 else 1.6)
+        s[:, d:] += pan(tone * 0.1, -0.4 + 0.27 * i)
+    pad = (np.sin(2 * np.pi * 196 * t) + np.sin(2 * np.pi * 293.7 * t)) * np.clip(t / 0.4, 0, 1) * np.exp(-np.maximum(t - 0.4, 0) / 1.2) * 0.06
+    s += pan(pad, 0)
+    for k in range(10):
+        d = int((0.3 + 0.07 * k) * RATE)
+        g = np.zeros_like(t)
+        g[d:] = bell(t[: t.size - d], 2349 * 2 ** (k % 4 / 12), 2.0, 0.7, 0.25) * 0.035
+        s += pan(g, RNG.uniform(-0.8, 0.8))
+    return s
+
+
+def collect():
+    # Crystal ticks tumbling into a pile.
+    t = t_axis(0.9)
+    s = np.zeros((2, t.size))
+    for k in range(9):
+        d = int((0.012 * k + 0.004 * k * k) * RATE)
+        hz = 1760 * 2 ** (RNG.integers(0, 8) / 12)
+        g = np.zeros_like(t)
+        g[d:] = bell(t[: t.size - d], hz, 3.0, 0.9, 0.09) * 0.17 * (1 - k / 12)
+        s += pan(g, RNG.uniform(-0.6, 0.6))
+    return s
+
+
+def build():
+    # A soft mechanical thunk and a servo chirp.
+    t = t_axis(0.6)
+    thunk = np.sin(2 * np.pi * (90 * np.exp(-t * 18) + 50) * t) * env(t, 0.002, 0.07) * 0.35
+    hz = 600 + 900 * np.clip((t - 0.12) / 0.18, 0, 1)
+    chirp = np.sin(2 * np.pi * np.cumsum(hz) / RATE) * np.where((t > 0.12) & (t < 0.32), 1.0, 0.0) * 0.05
+    chirp *= np.sin(np.pi * np.clip((t - 0.12) / 0.2, 0, 1))
+    return pan(thunk, 0) + pan(chirp, 0.3)
+
+
+def discover():
+    # A glittering upward sweep: first eyes on something.
+    t = t_axis(1.8)
+    s = np.zeros((2, t.size))
+    for k in range(16):
+        d = int(0.05 * k * RATE)
+        hz = 880 * 2 ** (k * 2 / 12)
+        g = np.zeros_like(t)
+        g[d:] = bell(t[: t.size - d], min(hz, 7000), 2.0, 0.6, 0.3) * 0.05
+        s += pan(g, -0.7 + 1.4 * k / 15)
+    swell = np.sin(2 * np.pi * 523.3 * t) * np.sin(np.pi * np.clip(t / 1.8, 0, 1)) ** 2 * 0.05
+    return s + pan(swell, 0)
+
+
+def refused():
+    t = t_axis(0.32)
+    s = np.zeros_like(t)
+    for start in (0.0, 0.13):
+        tt = t - start
+        m = tt >= 0
+        s[m] += np.sign(np.sin(2 * np.pi * 150 * tt[m])) * env(tt[m], 0.004, 0.05) * 0.2
+    # Soften the square wave.
+    s = np.convolve(s, np.ones(24) / 24, mode="same")
+    return pan(s, 0)
+
+
+def ready():
+    t = t_axis(1.2)
+    a = bell(t, 1046.5, 2.0, 1.0, 0.45) * 0.14
+    b = np.zeros_like(t)
+    d = int(0.14 * RATE)
+    b[d:] = bell(t[: t.size - d], 1568.0, 2.0, 1.0, 0.55) * 0.12
+    return pan(a, -0.2) + pan(b, 0.2)
+
+
 if __name__ == "__main__":
+    for name, make in [("claim", claim), ("collect", collect), ("build", build), ("discover", discover),
+                       ("refused", refused), ("ready", ready)]:
+        save(name, make())
     save("ambient_space", ambient_space(), quality=4)
     save("ambient_system", ambient_system(), quality=4)
     save("hover", hover())

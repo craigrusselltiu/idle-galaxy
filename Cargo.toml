@@ -11,10 +11,12 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 fowlr = { path = "fowlr/crates/fowlr" }
 cosmos_core = { path = "crates/cosmos_core" }
+cosmos_proto = { path = "crates/cosmos_proto" }
+serde_json = "1"
 
 [workspace]
 resolver = "3"
-members = ["crates/cosmos_core"]
+members = ["crates/cosmos_core", "crates/cosmos_proto", "server"]
 # The engine checkout has its own workspace.
 exclude = ["fowlr"]
 

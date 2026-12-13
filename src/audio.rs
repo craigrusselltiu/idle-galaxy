@@ -59,7 +59,7 @@ pub fn update(ctx: &mut Ctx) {
         return;
     }
     let dt = ctx.dt.min(0.1);
-    if ctx.input.pressed(Key::M) {
+    if ctx.input.pressed(Key::M) && !ctx.ui.keyboard_owned() {
         let mut a = ctx.world.res_mut::<Audio>();
         a.silenced = !a.silenced;
     }
@@ -99,6 +99,11 @@ pub fn update(ctx: &mut Ctx) {
     };
     if master < 0.05 {
         return;
+    }
+    // Frontier events: claims, builds, collections, discoveries, refusals, finished modules.
+    let cue = ctx.world.res_mut::<crate::frontier::Frontier>().cue.take();
+    if let Some(name) = cue {
+        play(ctx, name, 0.8);
     }
     if now.travelling && !prev.travelling {
         play(ctx, "travel", 0.7);

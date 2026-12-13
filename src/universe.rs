@@ -139,10 +139,15 @@ impl Universe {
 }
 
 /// Game time in seconds: shared wall-clock time, sped up, so every pilot sees the same skies.
-pub fn game_time() -> f64 {
-    let now = std::time::SystemTime::now()
+/// Seconds since the Unix epoch.
+pub fn wall_seconds() -> f64 {
+    std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0.0, |d| d.as_secs_f64());
+        .map_or(0.0, |d| d.as_secs_f64())
+}
+
+pub fn game_time() -> f64 {
+    let now = wall_seconds();
     // Days since 2026-01-01, scaled.
     (now - 1_767_225_600.0) * TIME_SCALE
 }

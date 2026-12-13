@@ -7,6 +7,7 @@ A script is a JSON list of steps:
     ["wheel", lines]       one wheel event
     ["click"]              left button down and up
     ["key", "Enter"]       press and release a key
+    ["type", "words"]      commit text, as a keyboard would
     ["wait", frames]       advance this many 60 Hz frames
     ["shot", "path.png"]   save the current frame
     ["env", "NAME=VALUE"]  (first steps only) environment for the game
@@ -96,6 +97,9 @@ def main():
                 frames.append({"dt_us": 16667, "events": pending + [{"op": "key", "key": step[1], "down": True}]})
                 pending = []
                 frames.append({"dt_us": 16667, "events": [{"op": "key", "key": step[1], "down": False}]})
+            elif op == "type":
+                frames.append({"dt_us": 16667, "events": pending + [{"op": "text", "text": step[1]}]})
+                pending = []
             elif op == "wait":
                 for i in range(step[1]):
                     frames.append({"dt_us": 16667, "events": pending if i == 0 else []})
