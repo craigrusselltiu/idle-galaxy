@@ -216,9 +216,25 @@ impl State {
                 if self.pilots.iter().any(|p| p.id != me && p.callsign.eq_ignore_ascii_case(&c)) {
                     return refuse("That call sign is taken");
                 }
-                self.pilot(me).callsign = c;
+                let old = std::mem::replace(&mut self.pilot(me).callsign, c.clone());
+                // What they found and hold carries the new name.
+                let theirs: Vec<(String, [f64; 3])> = self
+                    .places
+                    .values()
+                    .filter(|p| p.discoverer.as_deref() == Some(old.as_str()) || p.owner.as_ref().is_some_and(|o| o.pilot == me))
+                    .map(|p| (p.addr.clone(), p.pos))
+                    .collect();
+                for (addr, pos) in theirs {
+                    let p = self.touch(&addr, pos);
+                    if p.discoverer.as_deref() == Some(old.as_str()) {
+                        p.discoverer = Some(c.clone());
+                    }
+                    if let Some(o) = p.owner.as_mut().filter(|o| o.pilot == me) {
+                        o.callsign = c.clone();
+                    }
+                }
                 self.dirty = true;
-                Reply::Done { message: "Call sign changed".into() }
+                Reply::Done { message: format!("Call sign changed to {c}") }
             }
             Request::Claim { addr } => self.claim(me, &addr, now),
             Request::Build { addr, slot, module } => self.build(me, &addr, slot, module, now),

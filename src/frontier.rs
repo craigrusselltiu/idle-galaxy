@@ -51,6 +51,9 @@ pub struct Frontier {
     /// Server time at the last check for finished modules.
     #[fowlr(skip)]
     pub checked: i64,
+    /// A call sign asked for and not yet confirmed.
+    #[fowlr(skip)]
+    pub pending_callsign: Option<String>,
     /// Other pilots as drawn, by pilot id.
     #[fowlr(skip)]
     pub ghosts: HashMap<u32, crate::presence::Ghost>,
@@ -70,6 +73,11 @@ fn token_path() -> std::path::PathBuf {
     }
     let base = std::env::var_os("APPDATA").or_else(|| std::env::var_os("HOME")).unwrap_or_else(|| ".".into());
     std::path::Path::new(&base).join("Cosmos").join("pilot.token")
+}
+
+/// True before this machine has ever met the server as a pilot.
+pub fn first_run() -> bool {
+    !token_path().exists()
 }
 
 fn server() -> String {
@@ -174,6 +182,11 @@ pub fn update(ctx: &mut Ctx) {
                 }
                 Reply::Done { message } => {
                     let mut f = ctx.world.res_mut::<Frontier>();
+                    if message.starts_with("Call sign") {
+                        if let Some(c) = f.pending_callsign.take() {
+                            f.callsign = cosmos_proto::clean_callsign(&c).unwrap_or(c);
+                        }
+                    }
                     if !message.is_empty() {
                         let first = message.split([' ', ':']).next().unwrap_or("");
                         f.cue = Some(match first {
@@ -189,6 +202,7 @@ pub fn update(ctx: &mut Ctx) {
                 }
                 Reply::Refused { reason } => {
                     let mut f = ctx.world.res_mut::<Frontier>();
+                    f.pending_callsign = None;
                     f.say(reason, false, time);
                     f.cue = Some("refused");
                 }

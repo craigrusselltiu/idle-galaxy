@@ -8,6 +8,7 @@ use crate::universe::{Focus, Universe, GALAXY, PLANET, POINT, STAR};
 use crate::UI;
 use cosmos_core::units::{M_PER_AU, M_PER_KLY, M_PER_LY};
 use fowlr::prelude::*;
+use fowlr::Ui;
 
 #[derive(Component, Default)]
 #[fowlr(default)]
@@ -22,6 +23,17 @@ pub struct Hud {
     /// The name typed so far for a world you discovered.
     #[fowlr(skip)]
     pub draft: String,
+    /// The help card (F1), and whether it opened by itself on a first run.
+    pub help: bool,
+    #[fowlr(skip)]
+    pub help_checked: bool,
+    /// Photo mode (P): no interface at all, and when it began.
+    pub photo: bool,
+    #[fowlr(skip)]
+    pub photo_at: f32,
+    /// The call sign being typed, while its editor is open.
+    #[fowlr(skip)]
+    pub callsign: Option<String>,
 }
 
 /// The view the scene was drawn with this frame.
@@ -170,10 +182,16 @@ fn frontier_bar(ctx: &mut Ctx, (reg, bold): (Font, Font), right: f32, top: f32, 
             x -= tw + 34.0;
         }
         let pulse = 0.75 + 0.25 * (time * 2.0).sin();
-        let who = if others > 0 { format!("{callsign}   ·   {others} online") } else { callsign };
-        ctx.draw.text(UI, vec2(x - 6.0, top + 3.0), 14.0, DIM, who.as_str()).align(1.0).font(reg);
+        let who = if others > 0 { format!("{callsign}   ·   {others} online") } else { callsign.clone() };
         let ww = text_width(ctx, &who, reg, 14.0);
+        // Your call sign: click it to change it.
+        let hit = ctx.ui.hit(ctx.input, Ui::id("callsign"), UI, Rect::new(x - ww - 30.0, top - 4.0, ww + 30.0, 28.0), 1.0);
+        ctx.draw.text(UI, vec2(x - 6.0, top + 3.0), 14.0, if hit.hovered { WHITE } else { DIM }, who.as_str()).align(1.0).font(reg);
         ui::dot(ctx, vec2(x - ww - 18.0, top + 12.0), 7.0, Color::rgba(colour[0], colour[1], colour[2], pulse));
+        if hit.clicked {
+            let mut hud = ctx.world.res_mut::<Hud>();
+            hud.callsign = if hud.callsign.is_some() { None } else { Some(callsign.clone()) };
+        }
     }
     // A toast, fading after a few seconds.
     if let Some((text, at, good)) = toast {
@@ -188,6 +206,27 @@ fn frontier_bar(ctx: &mut Ctx, (reg, bold): (Font, Font), right: f32, top: f32, 
             ui::panel(ctx, Rect::new(cx - w * 0.5, y, w, 38.0), 19.0, fade(GLASS, a), fade(tint, 0.5 * a));
             ctx.draw.text(UI, vec2(cx, y + 10.0), 15.0, fade(WHITE, a), text).align(0.5).font(bold);
         }
+    }
+}
+
+/// A small card under the call sign for typing a new one.
+fn callsign_editor(ctx: &mut Ctx, (reg, bold): (Font, Font), r: Rect, mut draft: String) {
+    ui::block(ctx, r);
+    ui::panel(ctx, r, 12.0, Color::rgba(0.05, 0.07, 0.11, 0.96), EDGE);
+    ctx.draw.text(UI, vec2(r.x + 18.0, r.y + 16.0), 12.0, FAINT, "Your call sign  ·  3 to 16 letters, digits, hyphens").font(reg);
+    let field = Rect::new(r.x + 14.0, r.y + 40.0, r.w - 28.0, 32.0);
+    ui::panel(ctx, field, 8.0, Color::rgba(0.0, 0.0, 0.0, 0.35), fade(ACCENT, 0.6));
+    let resp = ctx.text_field("callsign field", UI, Rect::new(field.x + 8.0, field.y + 5.0, field.w - 16.0, 22.0), &mut draft);
+    let submitted = resp.finished.last().map(|f| f.value.clone());
+    let save = ui::button(ctx, "callsign save", Rect::new(r.x + r.w - 110.0, r.y + 84.0, 96.0, 30.0), "Save", bold, !draft.trim().is_empty(), 1.0).clicked;
+    let cancel = ui::button(ctx, "callsign cancel", Rect::new(r.x + r.w - 214.0, r.y + 84.0, 96.0, 30.0), "Cancel", reg, true, 1.0).clicked;
+    let chosen = submitted.filter(|v| !v.trim().is_empty()).or(save.then(|| draft.clone()));
+    let mut hud = ctx.world.res_mut::<Hud>();
+    hud.callsign = if cancel || chosen.is_some() { None } else { Some(draft) };
+    drop(hud);
+    if let Some(c) = chosen {
+        ctx.world.res_mut::<Frontier>().pending_callsign = Some(c.clone());
+        crate::frontier::send(ctx, cosmos_proto::Request::Callsign { callsign: c });
     }
 }
 
@@ -210,6 +249,41 @@ pub fn draw(ctx: &mut Ctx) {
             f
         }
     };
+    let typing = ctx.ui.keyboard_owned();
+    let time = ctx.time as f32;
+    {
+        let mut hud = ctx.world.res_mut::<Hud>();
+        // A first run (no pilot yet) opens the help by itself.
+        if !hud.help_checked {
+            hud.help_checked = true;
+            hud.help = crate::frontier::first_run() && std::env::var_os("COSMOS_SCRIPTED").is_none();
+        }
+        if ctx.input.pressed(Key::F1) && !typing {
+            hud.help = !hud.help;
+        }
+        if ctx.input.pressed(Key::P) && !typing {
+            hud.photo = !hud.photo;
+            hud.photo_at = time;
+            hud.help = false;
+        }
+        if hud.help && ctx.input.pressed(Key::Escape) && !typing {
+            hud.help = false;
+        }
+    }
+    let (photo, photo_at) = {
+        let hud = ctx.world.res::<Hud>();
+        (hud.photo, hud.photo_at)
+    };
+    if photo {
+        // Nothing but a reminder that fades away.
+        let a = 1.0 - ((time - photo_at - 1.5) / 0.8).clamp(0.0, 1.0);
+        if a > 0.0 {
+            let view_ui = ctx.view(UI);
+            let y = (1080.0 + view_ui.y) * 0.5 - 70.0;
+            ctx.draw.text(UI, vec2(960.0, y), 13.0, fade(DIM, a * 0.8), "Photo mode  ·  P to return").align(0.5).font(reg);
+        }
+        return;
+    }
     let view_ui = ctx.view(UI);
     let left = (1920.0 - view_ui.x) * 0.5 + 44.0;
     let top = (1080.0 - view_ui.y) * 0.5 + 38.0;
@@ -226,21 +300,20 @@ pub fn draw(ctx: &mut Ctx) {
         let p = ctx.world.res::<Picks>();
         (p.hover, p.hover_at, p.hover_radius, p.selected, p.items.clone())
     };
-    let time = ctx.time as f32;
     let dt = ctx.dt.min(0.1);
 
     let fr = ctx.world.res::<Frontier>();
     let mut uni = ctx.world.res_mut::<Universe>();
-    let mut crumbs = vec!["Galaxy".to_string()];
+    let mut crumbs = vec![("Galaxy".to_string(), Focus::galaxy())];
     if focus.kind == POINT {
-        crumbs.push("Deep space".into());
+        crumbs.push(("Deep space".into(), focus));
     }
     if focus.kind >= STAR {
         let star = Focus::star(focus.star_id());
-        crumbs.push(named(&fr, &star, describe(&mut uni, &star)).0);
+        crumbs.push((named(&fr, &star, describe(&mut uni, &star)).0, star));
     }
     if focus.kind == PLANET {
-        crumbs.push(named(&fr, &focus, describe(&mut uni, &focus)).0);
+        crumbs.push((named(&fr, &focus, describe(&mut uni, &focus)).0, focus));
     }
     let hover_text = hover.map(|h| named(&fr, &h, describe(&mut uni, &h)));
     // Planets in view get a marker and a name while they are too small to see; claimed ones
@@ -284,12 +357,18 @@ pub fn draw(ctx: &mut Ctx) {
 
     // Title and breadcrumb.
     ctx.draw.text(UI, vec2(left, top), 20.0, WHITE, "C O S M O S").font(bold);
+    // Every crumb but the last flies back up to it.
     let mut x = left;
-    for (i, c) in crumbs.iter().enumerate() {
+    for (i, (c, f)) in crumbs.iter().enumerate() {
         let last = i + 1 == crumbs.len();
-        let color = if last { DIM } else { FAINT };
+        let cw = text_width(ctx, c, reg, 14.0);
+        let hit = if last { Default::default() } else { ctx.ui.hit(ctx.input, Ui::id(("crumb", i)), UI, Rect::new(x - 4.0, top + 30.0, cw + 8.0, 24.0), 1.0) };
+        let color = if last { DIM } else if hit.hovered { WHITE } else { FAINT };
         ctx.draw.text(UI, vec2(x, top + 34.0), 14.0, color, c.as_str()).font(reg);
-        x += text_width(ctx, c, reg, 14.0);
+        if hit.clicked {
+            crate::pick::travel(ctx, *f, true);
+        }
+        x += cw;
         if !last {
             ctx.draw.text(UI, vec2(x + 9.0, top + 34.0), 14.0, FAINT, "›").font(reg);
             x += 26.0;
@@ -345,8 +424,9 @@ pub fn draw(ctx: &mut Ctx) {
         }
     }
 
-    // The inspector, sliding in from the right.
-    if let Some((s, name, sub, d, facts)) = card {
+    // The inspector, sliding in from the right; it makes way for the call-sign editor.
+    let editing = ctx.world.res::<Hud>().callsign.is_some();
+    if let Some((s, name, sub, d, facts)) = card.filter(|_| !editing) {
         crate::inspector::draw(ctx, (reg, bold), s, name, sub, d, facts, focus, right, top + 64.0, card_t);
     }
 
@@ -361,8 +441,73 @@ pub fn draw(ctx: &mut Ctx) {
 
     // Scale and hints along the bottom.
     let mut hx = left;
-    for (key, action) in [("Drag", "orbit"), ("Scroll", "zoom to pointer"), ("Click", "select"), ("Esc", "back"), ("M", "sound"), ("F11", "fullscreen")] {
+    for (key, action) in [("Drag", "orbit"), ("Scroll", "zoom"), ("Click", "select"), ("Esc", "back"), ("G", "galaxy"), ("C", "copy address"), ("V", "go to address"), ("P", "photo"), ("F1", "help")] {
         hx = hint(ctx, bold, reg, hx, bottom, key, action);
     }
     ctx.draw.text(UI, vec2(right, bottom + 4.0), 13.0, FAINT, format!("View  {}", distance(view.dist))).align(1.0).font(reg);
+
+    // The call-sign editor sits over everything but the help.
+    let editing = ctx.world.res::<Hud>().callsign.clone();
+    if let Some(draft) = editing {
+        callsign_editor(ctx, (reg, bold), Rect::new(right - 340.0, top + 34.0, 340.0, 128.0), draft);
+    }
+    let show_help = ctx.world.res::<Hud>().help;
+    if show_help {
+        help(ctx, (reg, bold));
+    }
+}
+
+/// The help card: the controls and how the Frontier works. Any click closes it.
+fn help(ctx: &mut Ctx, (reg, bold): (Font, Font)) {
+    let (w, h) = (760.0, 600.0);
+    let (x, y) = (960.0 - w * 0.5, 540.0 - h * 0.5);
+    let view_ui = ctx.view(UI);
+    let screen = Rect::new((1920.0 - view_ui.x) * 0.5, (1080.0 - view_ui.y) * 0.5, view_ui.x, view_ui.y);
+    if ctx.ui.hit(ctx.input, Ui::id("help"), UI, screen, 5.0).clicked {
+        ctx.world.res_mut::<Hud>().help = false;
+    }
+    ui::panel(ctx, screen, 0.0, Color::rgba(0.0, 0.0, 0.0, 0.45), Color::rgba(0.0, 0.0, 0.0, 0.0));
+    ui::panel(ctx, Rect::new(x, y, w, h), 18.0, Color::rgba(0.05, 0.07, 0.11, 0.92), EDGE);
+    ctx.draw.text(UI, vec2(x + 40.0, y + 34.0), 13.0, ACCENT, "C O S M O S").font(bold);
+    ctx.draw.text(UI, vec2(x + 40.0, y + 58.0), 24.0, WHITE, "A whole galaxy, from one seed").font(bold);
+    ctx.draw.text(UI, vec2(x + 40.0, y + 94.0), 14.0, DIM, "Every star and world is generated and stays where it is, for everyone.").font(reg);
+
+    let keys = [
+        ("Drag", "orbit the view"),
+        ("Scroll", "zoom toward the pointer"),
+        ("Click", "select"),
+        ("Enter", "travel to the selection"),
+        ("Esc", "back out a level"),
+        ("G", "the whole galaxy"),
+        ("C", "copy an address to share"),
+        ("V", "fly to a copied address"),
+        ("P", "photo mode"),
+        ("M", "sound on or off"),
+        ("F11", "fullscreen"),
+    ];
+    let mut ky = y + 144.0;
+    ctx.draw.text(UI, vec2(x + 40.0, ky), 11.0, FAINT, "CONTROLS").font(bold);
+    ky += 26.0;
+    for (k, what) in keys {
+        hint(ctx, bold, reg, x + 40.0, ky, k, what);
+        ky += 33.0;
+    }
+
+    let fx = x + 400.0;
+    let mut fy = y + 144.0;
+    ctx.draw.text(UI, vec2(fx, fy), 11.0, FAINT, "THE FRONTIER").font(bold);
+    fy += 26.0;
+    let steps = [
+        ("Discover", "Be the first to reach a star or planet and your call sign is on it for good. Name it while you are there."),
+        ("Claim", "Claim a planet you are orbiting. The first is free; the next must lie within jump range of one you hold."),
+        ("Build", "Extractors mine what the world yields, solar arrays make energy. Silos hold more, habitats add slots, beacons reach further."),
+        ("Collect", "Bases work while you are away. Come back, collect, and build up."),
+    ];
+    for (i, (title, text)) in steps.iter().enumerate() {
+        ui::dot(ctx, vec2(fx + 6.0, fy + 9.0), 6.0, crate::inspector::RES_COLOURS[i]);
+        ctx.draw.text(UI, vec2(fx + 20.0, fy), 15.0, WHITE, *title).font(bold);
+        ctx.draw.text(UI, vec2(fx + 20.0, fy + 22.0), 13.0, DIM, *text).wrap(300.0).font(reg);
+        fy += 92.0;
+    }
+    ctx.draw.text(UI, vec2(960.0, y + h - 40.0), 12.0, FAINT, "F1 or click anywhere to close").align(0.5).font(reg);
 }

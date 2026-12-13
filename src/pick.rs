@@ -1,6 +1,8 @@
 //! Pointing at things: hover, selection, and the clicks and keys that travel.
 
 use crate::cam::{Cam, View};
+use crate::frontier::{address, Frontier};
+use cosmos_core::address::Address;
 use crate::universe::{Focus, Universe, GALAXY, PLANET, POINT, STAR};
 use cosmos_core::units::M_PER_KLY;
 use fowlr::glam::DVec3;
@@ -89,7 +91,11 @@ pub fn update(ctx: &mut Ctx) {
     let scroll_in = ctx.input.scroll > 0.0 && !ctx.ui.busy();
     let typing = ctx.ui.keyboard_owned();
     let enter = ctx.input.pressed(Key::Enter) && !typing;
-    let back = ctx.input.pressed(Key::Escape) && !typing;
+    // Esc closes the help card first (the interface handles that).
+    let help = ctx.world.res::<crate::hud::Hud>().help;
+    let back = ctx.input.pressed(Key::Escape) && !typing && !help;
+    let key = |k: Key| ctx.input.pressed(k) && !typing;
+    let (galaxy, copy, paste) = (key(Key::G), key(Key::C), key(Key::V));
     let now = ctx.time;
     let (hover, selected, disc, last_click) = {
         let p = ctx.world.res::<Picks>();
@@ -154,16 +160,49 @@ pub fn update(ctx: &mut Ctx) {
             go = Some((parent, true));
         }
     }
-    if let Some((to, arrive)) = go {
-        let mut uni = ctx.world.res_mut::<Universe>();
-        let d = if arrive { Some(uni.arrival_distance(&to)) } else { None };
-        let mut cam = ctx.world.res_mut::<Cam>();
-        cam.travel(to, d, &mut uni, t);
-        if arrive {
-            cam.face_lit(&mut uni, &to, t);
-            drop(cam);
-            drop(uni);
-            ctx.world.res_mut::<Picks>().selected = if matches!(to.kind, STAR | PLANET) { Some(to) } else { None };
+    if galaxy && focus.kind != GALAXY {
+        go = Some((Focus::galaxy(), true));
+    }
+    // Addresses: C copies the selected place's (or the one you are at), V flies to one.
+    let time = now as f32;
+    if copy {
+        if let Some(addr) = selected.or(Some(focus)).as_ref().and_then(address) {
+            ctx.host.set_clipboard(&addr);
+            ctx.world.res_mut::<Frontier>().say(format!("Copied {addr}"), true, time);
         }
+    }
+    if paste {
+        match ctx.host.clipboard().and_then(|text| resolve(&mut ctx.world.res_mut::<Universe>(), &text)) {
+            Some(to) => go = Some((to, true)),
+            None => ctx.world.res_mut::<Frontier>().say("No address on the clipboard", false, time),
+        }
+    }
+    if let Some((to, arrive)) = go {
+        travel(ctx, to, arrive);
+    }
+}
+
+/// A pasted address as a place, if it names a star or planet that exists.
+fn resolve(uni: &mut Universe, text: &str) -> Option<Focus> {
+    let a = Address::decode(text)?;
+    uni.star(a.star)?;
+    match a.planet {
+        Some(p) => (p < uni.system(a.star)?.planets.len() as u32).then(|| Focus::planet(a.star, p as usize)),
+        None => Some(Focus::star(a.star)),
+    }
+}
+
+/// Flies to `to`; with `arrive`, all the way in, facing its lit side, and selects it.
+pub fn travel(ctx: &mut Ctx, to: Focus, arrive: bool) {
+    let t = crate::universe::game_time();
+    let mut uni = ctx.world.res_mut::<Universe>();
+    let d = if arrive { Some(uni.arrival_distance(&to)) } else { None };
+    let mut cam = ctx.world.res_mut::<Cam>();
+    cam.travel(to, d, &mut uni, t);
+    if arrive {
+        cam.face_lit(&mut uni, &to, t);
+        drop(cam);
+        drop(uni);
+        ctx.world.res_mut::<Picks>().selected = if matches!(to.kind, STAR | PLANET) { Some(to) } else { None };
     }
 }

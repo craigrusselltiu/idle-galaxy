@@ -176,7 +176,7 @@ pub fn draw(
     let ease = 1.0 - (1.0 - card_t).powi(3);
     let w = 380.0;
     let travel_row = s != focus;
-    let fact_h = 28.0 * (facts.len() + 1) as f32;
+    let fact_h = 28.0 * (facts.len() + 1 + frontier::address(&s).is_some() as usize) as f32;
     let h = 96.0 + fact_h + rows.iter().map(Row::height).sum::<f32>() + if travel_row { 52.0 } else { 8.0 };
     let x = right - w + (1.0 - ease) * 40.0;
     let y = top;
@@ -199,6 +199,17 @@ pub fn draw(
     };
     fact(ctx, ry, "Distance", distance(d), None);
     ry += 28.0;
+    // The address, to share: a click copies it.
+    if let Some(addr) = frontier::address(&s) {
+        ctx.draw.text(UI, vec2(lx, ry), 13.0, fade(FAINT, a), "Address").font(reg);
+        let hit = ui::button(ctx, "copy address", Rect::new(rx - 54.0, ry - 3.0, 54.0, 22.0), "Copy", reg, true, a);
+        ctx.draw.text(UI, vec2(rx - 64.0, ry), 13.0, fade(if hit.hovered { WHITE } else { DIM }, a), addr.as_str()).align(1.0).font(bold);
+        if hit.clicked {
+            ctx.host.set_clipboard(&addr);
+            ctx.world.res_mut::<Frontier>().say(format!("Copied {addr}"), true, ctx.time as f32);
+        }
+        ry += 28.0;
+    }
     for (label, value, progress) in facts {
         fact(ctx, ry, label, value, progress);
         ry += 28.0;
