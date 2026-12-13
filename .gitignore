@@ -1,0 +1,8 @@
+/target
+/.fowlr
+*.pdb
+/fowlr
+/screenshots
+/out
+game.log
+__pycache__/

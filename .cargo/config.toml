@@ -1,0 +1,5 @@
+[alias]
+# Fowlr's command-line program, built from `fowlr/` (the revision `fowlr.rev` names).
+fowlr = "run --manifest-path fowlr/Cargo.toml -p fowlr_cli --"
+# Play under Fowlr's development build: saved edits to code, images and shaders apply live.
+dev = "run --manifest-path fowlr/Cargo.toml -p fowlr_cli -- dev ."

@@ -1,0 +1,5 @@
+# The same dated nightly as the Fowlr checkout this game builds against (fowlr.rev). Game source
+# stays on stable Rust; the Fowlr runtime and its development tools need the pinned nightly.
+[toolchain]
+channel = "nightly-2026-11-11"
+components = ["rustfmt", "clippy"]
