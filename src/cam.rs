@@ -160,7 +160,7 @@ impl Cam {
         self.goal_pitch = pitch;
     }
 
-    /// A good angle to arrive at a planet from: three-quarters lit, a little above.
+    /// A good angle to arrive at a planet from: the terminator in view, a little above.
     pub fn face_lit(&mut self, uni: &mut Universe, planet: &Focus, t: f64) {
         if planet.kind != PLANET {
             return;
@@ -169,7 +169,7 @@ impl Cam {
         let star = uni.place(&Focus::star(planet.star_id()), t);
         let sun = star.minus(&p).normalize_or(DVec3::Z);
         let side = DVec3::Y.cross(sun).normalize_or(DVec3::X);
-        self.face(sun * 0.75 + side * 0.62 + DVec3::Y * 0.3);
+        self.face(sun * 0.42 + side * 0.86 + DVec3::Y * 0.28);
     }
 
     /// The pivot's place at time `t`.

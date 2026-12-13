@@ -10,16 +10,22 @@ use cosmos_core::galaxy::GalaxyStar;
 use cosmos_core::geometry;
 use cosmos_core::lines;
 use cosmos_core::star::{sector_of, sector_origin, StarClass};
+use cosmos_core::system::PlanetKind;
 use cosmos_core::units::{Place, M_PER_KLY};
 use fowlr::glam::{DQuat, DVec3, Mat4, Quat};
 use fowlr::prelude::*;
 use fowlr::{Cull, Mesh, MeshBlend, MeshCmd, View3};
+
+/// Outer edge of a planet's rings in planet radii; twin of `shaders/lib/rings.wgsl`.
+const RING_OUTER: f32 = 2.45;
 
 /// Meshes made once per run.
 #[derive(Component, Default)]
 pub struct Bodies {
     #[fowlr(skip)]
     pub sphere: Mesh,
+    #[fowlr(skip)]
+    pub ring: Mesh,
     #[fowlr(skip)]
     pub points: Vec<GalaxyStar>,
     #[fowlr(skip)]
@@ -32,7 +38,12 @@ fn ensure(ctx: &mut Ctx) {
     }
     let (v, i) = geometry::sphere(128, 64);
     let sphere = ctx.host.make_mesh("cosmos/sphere", gfx::as_vertices(&v), &i);
-    ctx.world.res_mut::<Bodies>().sphere = sphere;
+    // Rings span 1.3 to 2.45 planet radii (shaders/lib/rings.wgsl); the mesh is a little wider.
+    let (v, i) = geometry::ring(1.25 / RING_OUTER, 256);
+    let ring = ctx.host.make_mesh("cosmos/ring", gfx::as_vertices(&v), &i);
+    let mut b = ctx.world.res_mut::<Bodies>();
+    b.sphere = sphere;
+    b.ring = ring;
 }
 
 /// How visible individual neighbour stars are, from the camera's distance to its pivot.
@@ -237,6 +248,11 @@ fn draw_system(
 
     // Planets.
     let planet_shader = ctx.shader("shaders/planet.wgsl");
+    let atmo_shader = ctx.shader("shaders/atmo.wgsl");
+    let ring_shader = ctx.shader("shaders/ring.wgsl");
+    let ring_mesh = ctx.world.res::<Bodies>().ring;
+    let mut shells = Vec::new();
+    let mut rings = Vec::new();
     for (i, rel) in &planets {
         let p = &sys.planets[*i];
         let r = p.radius_m as f32;
@@ -250,11 +266,44 @@ fn draw_system(
         m.params[0] = [rel.x as f32, rel.y as f32, rel.z as f32, r];
         let q = quat(inv);
         m.params[1] = [q.x, q.y, q.z, q.w];
-        m.params[2] = [p.kind.index() as f32, (p.seed % 9973) as f32, p.sea, p.atmosphere];
+        let ringed = if p.rings { 16.0 } else { 0.0 };
+        m.params[2] = [p.kind.index() as f32 + ringed, (p.seed % 9973) as f32, p.sea, p.atmosphere];
         m.params[3] = [p.sky[0], p.sky[1], p.sky[2], p.temp_k];
         cmd.material = m;
         cmd.cull = Cull::None;
         scene.meshes.push(cmd);
+        // Its air beyond the edge, on a slightly larger sphere, added over the sky.
+        if p.atmosphere > 0.02 {
+            let mut shell = MeshCmd::new(sphere, Mat4::from_translation(rel.as_vec3()) * Mat4::from_scale(Vec3::splat(r * 1.065)));
+            let mut m = Material::new(atmo_shader);
+            m.params[0] = [rel.x as f32, rel.y as f32, rel.z as f32, r];
+            m.params[1] = [p.sky[0], p.sky[1], p.sky[2], p.atmosphere];
+            m.params[2] = [p.kind.index() as f32, 0.0, 0.0, 0.0];
+            shell.material = m;
+            shell.blend = MeshBlend::Premultiplied;
+            shell.depth_write = false;
+            shells.push(shell);
+        }
+        if p.rings {
+            let mut cmd = MeshCmd::new(
+                ring_mesh,
+                Mat4::from_translation(rel.as_vec3()) * Mat4::from_quat(quat(spin)) * Mat4::from_scale(Vec3::splat(r * RING_OUTER)),
+            );
+            let mut m = Material::new(ring_shader);
+            m.params[0] = [rel.x as f32, rel.y as f32, rel.z as f32, r];
+            m.params[1] = [q.x, q.y, q.z, q.w];
+            let tint = match p.kind {
+                PlanetKind::GasGiant => [0.86, 0.76, 0.62],
+                PlanetKind::IceGiant => [0.7, 0.78, 0.86],
+                _ => [0.62, 0.6, 0.57],
+            };
+            m.params[2] = [tint[0], tint[1], tint[2], (p.seed % 9973) as f32];
+            cmd.material = m;
+            cmd.cull = Cull::None;
+            cmd.blend = MeshBlend::Alpha;
+            cmd.depth_write = false;
+            rings.push(cmd);
+        }
         if let Some(at) = view.to_screen(*rel) {
             let px = r / rel.length() as f32 * view.px_per_rad();
             picks.push(Pick {
@@ -266,6 +315,8 @@ fn draw_system(
             });
         }
     }
+    scene.meshes.extend(shells);
+    scene.meshes.extend(rings);
     ctx.draw.view3(scene);
 
     let mut orbit_cmd = gfx::fullscreen_cmd(orbit_mesh, Material::new(ctx.shader("shaders/line.wgsl")));

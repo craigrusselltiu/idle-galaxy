@@ -158,6 +158,7 @@ pub fn generate(universe: u64, star: &Star) -> System {
             PlanetKind::Desert => [1.0, 0.75, 0.55],
             PlanetKind::Lava => [1.0, 0.55, 0.35],
             PlanetKind::IceGiant => [0.45, 0.85, 1.0],
+            PlanetKind::GasGiant => [1.0, 0.86, 0.66],
             _ => {
                 // Earth-like Rayleigh blue with a seeded drift toward teal or violet.
                 let d = pr.range(-0.12, 0.12) as f32;
@@ -176,7 +177,8 @@ pub fn generate(universe: u64, star: &Star) -> System {
             PlanetKind::IceGiant => pr.f64() < 0.25,
             _ => pr.f64() < 0.03,
         };
-        let temp_k = (278.0 * insolation.powf(0.25)) as f32;
+        // Equilibrium temperature, warmed by the air's greenhouse.
+        let temp_k = (278.0 * insolation.powf(0.25)) as f32 * (0.93 + 0.12 * atmosphere);
         planets.push(Planet {
             index,
             kind,
