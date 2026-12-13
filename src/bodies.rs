@@ -191,12 +191,17 @@ fn draw_system(
                 (star_rel + local).as_vec3().to_array()
             })
             .collect();
-        let base = if selected { 0.55 } else { 0.22 };
+        // Orbits fade away as the eye comes down to a planet, where they would cut the view.
+        let near = cosmos_core::galaxy::smoothstep(0.004, 0.04, (view.dist / p.orbit_m) as f32);
+        if near <= 0.0 {
+            continue;
+        }
+        let base = if selected { 0.55 } else { 0.22 } * near;
         let color = [0.55, 0.72, 1.0, 1.0];
         lines::ribbon(
             &pts,
             color,
-            |k| base * (1.0 - k as f32 / n as f32).powf(1.6) + 0.04,
+            |k| base * (1.0 - k as f32 / n as f32).powf(1.6) + 0.04 * near,
             &vp.to_cols_array(),
             [view.px.x, view.px.y],
             if selected { 1.1 } else { 0.8 },

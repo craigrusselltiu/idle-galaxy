@@ -136,6 +136,8 @@ fn finish(hdr: vec3<f32>, exposure: f32, px: vec2<f32>) -> vec3<f32> {
 
 const G_RADIUS: f32 = 62.0;
 const G_HALF_HEIGHT: f32 = 9.0;
+// The glow fades in between these distances from the eye; nearer stars are drawn as points.
+const G_GLOW_NEAR: vec2<f32> = vec2<f32>(0.3, 2.5);
 
 fn galaxy_map(p: vec2<f32>) -> vec4<f32> {
     let uv = p / (2.0 * fowlr_view.numbers[4].x) + 0.5;
@@ -216,7 +218,7 @@ fn galaxy_light(eye: vec3<f32>, rd: vec3<f32>, jitter: f32, steps: i32) -> vec4<
         let t = t0 + span * f * f;
         let dt = span * 2.0 * max(f, 0.5 / n) / n;
         let smp = galaxy_sample(eye + rd * t);
-        light += trans * smp.light * dt;
+        light += trans * smp.light * dt * smoothstep(G_GLOW_NEAR.x, G_GLOW_NEAR.y, t);
         trans *= exp(-extinction * smp.dust * dt);
         if (max(trans.r, max(trans.g, trans.b)) < 0.01) {
             break;

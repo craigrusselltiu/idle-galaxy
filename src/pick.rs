@@ -38,7 +38,10 @@ pub struct Picks {
 /// Finds what is under the pointer, from the picks the last frame drew.
 pub fn hover(ctx: &mut Ctx, view: &View) {
     let cursor = ctx.input.cursor;
-    let outside = ctx.input.cursor_left || ctx.ui.busy();
+    // A scripted run (tools/capture/journey.py) moves the pointer by events alone, which the
+    // engine never counts as the pointer entering the window.
+    let scripted = std::env::var_os("COSMOS_SCRIPTED").is_some();
+    let outside = (ctx.input.cursor_left && !scripted) || ctx.ui.busy();
     let mut picks = ctx.world.res_mut::<Picks>();
     let mut best: Option<(f32, Pick)> = None;
     if !outside {
@@ -92,7 +95,6 @@ pub fn update(ctx: &mut Ctx) {
         (p.hover, p.selected, p.disc, p.last_click)
     };
     let focus = ctx.world.res::<Cam>().focus;
-
     let mut go: Option<(Focus, bool)> = None;
     if released && !dragged {
         match hover {

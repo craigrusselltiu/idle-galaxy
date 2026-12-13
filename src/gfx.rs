@@ -20,11 +20,12 @@ pub fn camera_rows(view: &View, time: f32, exposure: f32) -> Vec<[f32; 4]> {
     ]
 }
 
-/// How bright the galaxy's diffuse light is drawn: full from outside, dimmed as the eye adapts
-/// to stars and planets up close.
+/// How bright the galaxy's diffuse light is drawn: the eye adapts to the light around it, so
+/// the core does not blind and the band seen from inside the disc stays faint.
 pub fn sky_gain(view: &View) -> f32 {
-    let d = (view.dist / cosmos_core::units::M_PER_KLY) as f32;
-    0.12 + 0.88 * cosmos_core::galaxy::smoothstep(0.02, 6.0, d).sqrt()
+    let e = view.eye.galaxy();
+    let ambient = cosmos_core::galaxy::ambient(e.x as f32, e.y as f32, e.z as f32, cosmos_core::UNIVERSE_SEED as u32);
+    1.0 / (1.0 + 0.6 * ambient)
 }
 
 /// Two triangles covering clip space, for passes that draw every pixel.

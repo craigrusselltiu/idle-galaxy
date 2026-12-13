@@ -12,6 +12,7 @@ mod post;
 #[doc(hidden)]
 pub mod shaderpp;
 mod sky;
+mod ui;
 mod universe;
 
 #[derive(Reflect, Clone, Copy)]

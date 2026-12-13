@@ -171,6 +171,32 @@ pub fn temperature_tint(t: f32) -> [f32; 3] {
     stops[4].1
 }
 
+/// Galaxy light is drawn as a glow only beyond these distances (kly) from the eye, fading in
+/// between: nearer stars are resolved as points instead. Twin of `shaders/lib/galaxy.wgsl`.
+pub const GLOW_NEAR: (f32, f32) = (0.3, 2.5);
+
+/// How much galaxy light surrounds a point (kly): the mean, over the six axis directions, of
+/// the density summed along each ray beyond the resolved stars. The game adapts its exposure
+/// to it.
+pub fn ambient(x: f32, y: f32, z: f32, seed: u32) -> f32 {
+    let dirs = [(1.0, 0.0, 0.0), (-1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, -1.0, 0.0), (0.0, 0.0, 1.0), (0.0, 0.0, -1.0)];
+    let mut total = 0.0;
+    for (dx, dy, dz) in dirs {
+        let mut t = 0.0f32;
+        let mut prev = 0.0f32;
+        for i in 1..=24 {
+            let f = i as f32 / 24.0;
+            let next = 70.0 * f * f;
+            let dt = next - prev;
+            t = (prev + next) * 0.5;
+            total += density(x + dx * t, y + dy * t, z + dz * t, seed) * dt * smoothstep(GLOW_NEAR.0, GLOW_NEAR.1, t);
+            prev = next;
+        }
+        let _ = t;
+    }
+    total / 6.0
+}
+
 /// Point expressed along and across the bar.
 fn bar_frame(x: f32, z: f32) -> (f32, f32) {
     let (s, c) = 0.45f32.sin_cos();
@@ -195,3 +221,4 @@ mod tests {
         assert!(c > edge * 50.0 && c > above * 50.0, "{c} {edge} {above}");
     }
 }
+

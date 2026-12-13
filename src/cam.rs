@@ -278,7 +278,11 @@ pub fn update(ctx: &mut Ctx) {
     drop(cam);
 
     // Zooming far out of a focus hands the camera to its parent, so one scroll can go from a
-    // planet to the whole galaxy.
+    // planet to the whole galaxy. Only while zooming out: zooming in toward a far target must
+    // not bounce back.
+    if scroll >= 0.0 {
+        return;
+    }
     let mut uni = ctx.world.res_mut::<Universe>();
     let parent = match focus.kind {
         PLANET if ln_dist > (uni.arrival_distance(&focus.parent()) * 1.1).ln() => Some(focus.parent()),
