@@ -12,6 +12,7 @@ mod inspector;
 mod net;
 mod pick;
 mod post;
+mod presence;
 #[cfg(debug_assertions)]
 #[doc(hidden)]
 pub mod shaderpp;

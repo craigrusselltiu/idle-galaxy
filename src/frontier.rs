@@ -51,6 +51,9 @@ pub struct Frontier {
     /// Server time at the last check for finished modules.
     #[fowlr(skip)]
     pub checked: i64,
+    /// Other pilots as drawn, by pilot id.
+    #[fowlr(skip)]
+    pub ghosts: HashMap<u32, crate::presence::Ghost>,
 }
 
 pub fn address(f: &Focus) -> Option<String> {

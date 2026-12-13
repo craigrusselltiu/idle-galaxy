@@ -121,7 +121,7 @@ fn facts(uni: &mut Universe, f: &Focus, t: f64) -> Vec<(&'static str, String, Op
     }
 }
 
-fn ui_point(ctx: &Ctx, canvas: Vec2) -> Vec2 {
+pub fn ui_point(ctx: &Ctx, canvas: Vec2) -> Vec2 {
     ctx.input
         .layers
         .iter()
@@ -143,7 +143,7 @@ pub fn text_width(ctx: &mut Ctx, text: &str, font: Font, size: f32) -> f32 {
 }
 
 /// A discoverer's name, when it has one, over the catalogue name (kept in the subtitle).
-fn named(fr: &Frontier, f: &Focus, (name, sub): (String, String)) -> (String, String) {
+pub fn named(fr: &Frontier, f: &Focus, (name, sub): (String, String)) -> (String, String) {
     match fr.place(f).and_then(|p| p.name.clone()) {
         Some(given) => (given, if sub.is_empty() { name } else { format!("{name}  ·  {sub}") }),
         None => (name, sub),
@@ -296,15 +296,26 @@ pub fn draw(ctx: &mut Ctx) {
         }
     }
 
-    // Planet markers.
+    let pilot_labels = crate::presence::draw(ctx, (reg, bold), &view, &focus);
+
+    // Planet markers. Seen from far off they bunch up around their star: a marker that would
+    // sit on another is left out, and so is a label that would overlap another.
+    let mut rings: Vec<Vec2> = Vec::new();
+    let mut labels = pilot_labels;
     for (f, at, _, name, owner) in &markers {
         let at = ui_point(ctx, *at);
         let lit = Some(*f) == hover || Some(*f) == selected;
+        if !lit && rings.iter().any(|r| r.distance(at) < 14.0) {
+            continue;
+        }
+        rings.push(at);
         let a = if lit { 0.95 } else { 0.5 };
         let tint = owner.map_or(ACCENT, |c| Color::rgba(c[0], c[1], c[2], 1.0));
         ui::ring(ctx, at, 9.0, if owner.is_some() { 1.8 } else { 1.2 }, fade(tint, a), fade(tint, 0.05));
-        if !lit {
-            ctx.draw.text(UI, at + vec2(15.0, -8.0), 13.0, fade(DIM, 0.9), name.as_str()).font(reg);
+        let rect = Rect::new(at.x + 15.0, at.y - 8.0, text_width(ctx, name, reg, 13.0), 16.0);
+        if !lit && !labels.iter().any(|l| !l.intersection(rect).is_empty()) {
+            labels.push(rect);
+            ctx.draw.text(UI, rect.pos(), 13.0, fade(DIM, 0.9), name.as_str()).font(reg);
         }
     }
 
