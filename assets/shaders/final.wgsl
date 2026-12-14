@@ -1,6 +1,6 @@
 // Generated from shaders/final.wgsl by src/shaderpp.rs. Edit the source, not this file.
 // ---- lib/noise.wgsl
-// Twin of crates/cosmos_core/src/noise.rs: the same values with the same f32 steps.
+// Twin of crates/galaxy_core/src/noise.rs: the same values with the same f32 steps.
 // pcg(0) == 129708002u and pcg(1) == 2831084092u.
 
 fn pcg(v: u32) -> u32 {
@@ -96,7 +96,7 @@ fn finish(hdr: vec3<f32>, exposure: f32, px: vec2<f32>) -> vec3<f32> {
     let d = (pixel_hash(px, 11u) + pixel_hash(px, 23u) - 1.0) / 255.0;
     return to_linear(clamp(mapped + vec3<f32>(d), vec3<f32>(0.0), vec3<f32>(1.0)));
 }
-// The final pass over the 3D picture. params[0]: x fringe, y vignette, z grain, w time.
+// The final pass over the 3D picture. params[0]: y vignette, z grain, w time.
 
 struct Params { rows: array<vec4<f32>, 4>, }
 @group(1) @binding(0) var<uniform> params: Params;
@@ -105,20 +105,11 @@ struct Params { rows: array<vec4<f32>, 4>, }
 
 fn material(in: MaterialInput) -> vec4<f32> {
     let p = params.rows[0];
-    let uv = in.uv;
-    let d = uv - 0.5;
-    let r2 = dot(d, d);
-    // Lens fringing grows toward the corners.
-    let shift = d * p.x * r2 * 4.0;
-    let col = vec3<f32>(
-        textureSample(image, image_sampler, uv - shift).r,
-        textureSample(image, image_sampler, uv).g,
-        textureSample(image, image_sampler, uv + shift).b,
-    );
-    let vignette = 1.0 - smoothstep(0.1, 0.85, r2 * 2.0) * p.y;
+    let d = in.uv - 0.5;
+    let col = textureSample(image, image_sampler, in.uv).rgb;
+    let vignette = 1.0 - smoothstep(0.1, 0.85, dot(d, d) * 2.0) * p.y;
     var s = to_srgb(col * vignette);
-    let t = floor(p.w * 24.0);
-    let grain = (pixel_hash(in.position.xy, u32(t)) - 0.5) * p.z * (1.0 - s * 0.6);
+    let grain = (pixel_hash(in.position.xy, u32(floor(p.w * 24.0))) - 0.5) * p.z * (1.0 - s * 0.6);
     s = clamp(s + grain, vec3<f32>(0.0), vec3<f32>(1.0));
     return vec4<f32>(to_linear(s), 1.0);
 }

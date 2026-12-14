@@ -3,16 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Cosmos</title>
-<meta name="description" content="A whole galaxy, generated from one seed: fly from the spiral arms to a planet, claim it and build a base.">
+<title>Idle Galaxy</title>
+<meta name="description" content="Build on a world, raid your neighbours, take the cluster.">
 <meta name="theme-color" content="#04050a">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3CradialGradient id='g'%3E%3Cstop offset='0' stop-color='%23fff6e0'/%3E%3Cstop offset='.35' stop-color='%23ffc27a'/%3E%3Cstop offset='1' stop-color='%23ffc27a' stop-opacity='0'/%3E%3C/radialGradient%3E%3C/defs%3E%3Ccircle cx='32' cy='32' r='30' fill='url(%23g)'/%3E%3C/svg%3E">
 <style>
-@font-face { font-family: Inter; src: url(assets/fonts/Inter-Regular.ttf); font-weight: 400; }
-@font-face { font-family: Inter; src: url(assets/fonts/Inter-SemiBold.ttf); font-weight: 600; }
+@font-face { font-family: Barlow; src: url(assets/fonts/BarlowCondensed-Medium.ttf); font-weight: 500; }
+@font-face { font-family: Barlow; src: url(assets/fonts/BarlowCondensed-SemiBold.ttf); font-weight: 600; }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: #04050a; overflow: hidden; }
-body { font-family: Inter, system-ui, sans-serif; color: #e8ecf6; -webkit-font-smoothing: antialiased; }
+body { font-family: Barlow, system-ui, sans-serif; font-weight: 500; color: #e8ecf6; -webkit-font-smoothing: antialiased; }
 canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; outline: none; touch-action: none; }
 #gate {
   position: fixed; inset: 0; display: grid; place-items: center; z-index: 2;
@@ -33,14 +33,13 @@ canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block;
     radial-gradient(1px 1px at 6% 52%, #fff 50%, transparent 51%);
 }
 .card { position: relative; text-align: center; width: min(560px, 88vw); }
-h1 { margin: 0; font-weight: 600; font-size: clamp(44px, 9vw, 88px); letter-spacing: .32em; padding-left: .32em; line-height: 1;
+h1 { margin: 0; font-weight: 600; font-size: clamp(44px, 9vw, 88px); letter-spacing: .18em; padding-left: .18em; line-height: 1;
   background: linear-gradient(180deg, #ffffff 0%, #c9d6ff 60%, #8f9fd6 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.tag { margin: 18px 0 44px; color: #9aa6c4; font-size: 15px; letter-spacing: .04em; }
-.bar { height: 2px; width: 100%; background: #ffffff14; border-radius: 2px; overflow: hidden; }
-.bar > i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #7aa2ff, #ffc27a); transition: width .25s ease; }
+.bar { margin-top: 44px; height: 2px; width: 100%; background: #ffffff14; border-radius: 2px; overflow: hidden; }
+.bar > i { display: block; height: 100%; width: 0; background: #40ebc7; transition: width .25s ease; }
 .status { margin-top: 14px; font-size: 12px; color: #7d89a8; letter-spacing: .08em; text-transform: uppercase; min-height: 1.2em; }
 button {
-  margin-top: 8px; font: 600 15px Inter, system-ui, sans-serif; letter-spacing: .14em; text-transform: uppercase; color: #0b0d18;
+  margin-top: 8px; font: 600 17px Barlow, system-ui, sans-serif; letter-spacing: .14em; text-transform: uppercase; color: #0b0d18;
   background: linear-gradient(180deg, #ffffff, #d7def2); border: 0; border-radius: 999px; padding: 15px 38px; cursor: pointer;
   box-shadow: 0 0 0 1px #ffffff30, 0 10px 40px #7aa2ff40; transition: transform .2s ease, box-shadow .2s ease;
 }
@@ -54,25 +53,24 @@ button:focus-visible { outline: 2px solid #7aa2ff; outline-offset: 4px; }
 </style>
 </head>
 <body>
-<canvas id="cosmos" tabindex="0" aria-label="Cosmos"></canvas>
+<canvas id="game" tabindex="0" aria-label="Idle Galaxy"></canvas>
 <div id="gate">
   <div class="card">
-    <h1>COSMOS</h1>
-    <p class="tag">A whole galaxy from one seed. Fly to a world, claim it, build.</p>
+    <h1>IDLE GALAXY</h1>
     <div class="bar" id="bar"><i></i></div>
     <div class="status" id="status">Loading</div>
-    <button id="enter" class="hidden">Enter the galaxy</button>
+    <button id="enter" class="hidden">Play</button>
   </div>
-  <div class="foot">Built with Fowlr, a Rust game engine &middot; <a href="https://github.com/craigrusselltiu/cosmos">Source</a></div>
+  <div class="foot">Built with Fowlr, a Rust game engine &middot; <a href="https://github.com/craigrusselltiu/idle-galaxy">Source</a></div>
 </div>
 <script type="module">
-import init, { put_asset, start, frames } from "./pkg/cosmos_web.js";
+import init, { put_asset, start, frames } from "./pkg/idle_galaxy_web.js";
 
 const bar = document.querySelector("#bar > i");
 const status = document.getElementById("status");
 const enter = document.getElementById("enter");
 const gate = document.getElementById("gate");
-const canvas = document.getElementById("cosmos");
+const canvas = document.getElementById("game");
 
 function fail(message) {
   status.className = "status err";
@@ -103,7 +101,7 @@ async function load() {
 
 enter.addEventListener("click", async () => {
   enter.disabled = true;
-  status.textContent = "Charting the galaxy";
+  status.textContent = "Starting";
   // Let the status paint before the first frame's work.
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   try {

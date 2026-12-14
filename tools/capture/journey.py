@@ -11,7 +11,7 @@ A script is a JSON list of steps:
     ["wait", frames]       advance this many 60 Hz frames
     ["shot", "path.png"]   save the current frame
     ["env", "NAME=VALUE"]  (first steps only) environment for the game
-The game starts paused at its first frame, muted, with COSMOS_CAM and friends if given.
+The game starts paused at its first frame, muted, with GALAXY_CAM and friends if given.
 """
 
 import json
@@ -36,7 +36,7 @@ def ctl(*args, stdin=None, timeout=120):
 def main():
     steps = json.loads(Path(sys.argv[1]).read_text())
     env = dict(os.environ)
-    env.update(TEMP=str(TMP), TMP=str(TMP), TMPDIR=str(TMP), COSMOS_MUTE="1", COSMOS_SCRIPTED="1")
+    env.update(TEMP=str(TMP), TMP=str(TMP), TMPDIR=str(TMP), GALAXY_MUTE="1", GALAXY_SCRIPTED="1")
     while steps and steps[0][0] == "env":
         k, v = steps.pop(0)[1].split("=", 1)
         env[k] = v

@@ -1,4 +1,4 @@
-// The galaxy's light, twin of crates/cosmos_core/src/galaxy.rs. Units: kly. The baked map
+// The galaxy's light, twin of crates/galaxy_core/src/galaxy.rs. Units: kly. The baked map
 // (R arms, G dust, B knots, A grain) is the mesh's first image; numbers[4].x is its extent.
 
 #include "color"

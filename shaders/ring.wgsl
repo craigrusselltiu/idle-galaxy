@@ -3,8 +3,7 @@
 // 2 colour and seed.
 #include "cam"
 #include "color"
-#include "planet"
-#include "atmosphere"
+#include "world"
 #include "rings"
 
 fn mesh(in: MeshInput) -> vec4<f32> {

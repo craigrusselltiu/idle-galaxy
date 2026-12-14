@@ -1,10 +1,11 @@
 """Capture frames of the running game without touching the user's desktop.
 
-    python tools/capture/shot.py [--wait S] [--port P] [--cam "yaw,pitch,dist"] out.png [more.png ...]
+    python tools/capture/shot.py [--wait S] [--port P] [--cam "yaw,pitch"] [--env NAME=VALUE] out.png [more.png ...]
 
 Runs `fowlr dev .` on a hidden desktop (tools/capture/hidden.py), waits for its control port,
 lets it settle for --wait seconds, saves one screenshot per output path (one second apart),
-prints the game log, and ends the game. COSMOS_CAM (or --cam) places the camera.
+prints the game log, and ends the game. --env passes the capture hooks listed in src/lib.rs
+(GALAXY_STAGE, GALAXY_GOTO, GALAXY_PHOTO); --cam sets GALAXY_CAM.
 """
 
 import argparse
@@ -38,9 +39,9 @@ def main():
     a = p.parse_args()
 
     env = dict(os.environ)
-    env.update(TEMP=str(TMP), TMP=str(TMP), TMPDIR=str(TMP), COSMOS_MUTE="1")
+    env.update(TEMP=str(TMP), TMP=str(TMP), TMPDIR=str(TMP), GALAXY_MUTE="1")
     if a.cam:
-        env["COSMOS_CAM"] = a.cam
+        env["GALAXY_CAM"] = a.cam
     for item in a.env:
         k, v = item.split("=", 1)
         env[k] = v

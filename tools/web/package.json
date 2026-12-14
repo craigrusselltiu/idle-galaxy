@@ -1,12 +1,9 @@
 {
-  "name": "cosmos-web-tools",
+  "name": "idle-galaxy-web-tools",
   "private": true,
   "type": "module",
-  "description": "Test tools for the browser build: a local Nostr relay, bot pilots and a headless driver.",
+  "description": "Test tool for the browser build: a headless driver.",
   "dependencies": {
-    "@noble/curves": "^1.9.0",
-    "@noble/hashes": "^1.8.0",
-    "playwright-core": "^1.66.0",
-    "ws": "^8.18.0"
+    "playwright-core": "^1.66.0"
   }
 }

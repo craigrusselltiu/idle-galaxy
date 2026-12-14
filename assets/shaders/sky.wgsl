@@ -33,7 +33,7 @@ fn cam_pixel_angle() -> f32 {
     return 2.0 * fowlr_view.numbers[2].w / fowlr_view.viewport.w;
 }
 // ---- lib/noise.wgsl
-// Twin of crates/cosmos_core/src/noise.rs: the same values with the same f32 steps.
+// Twin of crates/galaxy_core/src/noise.rs: the same values with the same f32 steps.
 // pcg(0) == 129708002u and pcg(1) == 2831084092u.
 
 fn pcg(v: u32) -> u32 {
@@ -130,7 +130,7 @@ fn finish(hdr: vec3<f32>, exposure: f32, px: vec2<f32>) -> vec3<f32> {
     return to_linear(clamp(mapped + vec3<f32>(d), vec3<f32>(0.0), vec3<f32>(1.0)));
 }
 // ---- lib/galaxy.wgsl
-// The galaxy's light, twin of crates/cosmos_core/src/galaxy.rs. Units: kly. The baked map
+// The galaxy's light, twin of crates/galaxy_core/src/galaxy.rs. Units: kly. The baked map
 // (R arms, G dust, B knots, A grain) is the mesh's first image; numbers[4].x is its extent.
 
 
@@ -226,7 +226,7 @@ fn galaxy_light(eye: vec3<f32>, rd: vec3<f32>, jitter: f32, steps: i32) -> vec4<
     }
     return vec4<f32>(light, (trans.r + trans.g + trans.b) / 3.0);
 }
-// The sky everywhere: the galaxy volume, then faint background stars in what it leaves.
+// The sky everywhere: the galaxy's glow, then faint background stars in what it leaves.
 
 // One layer of background stars on a cube-map grid of `cells` per face.
 fn star_layer(rd: vec3<f32>, cells: f32, salt: u32, density: f32, gain: f32) -> vec3<f32> {
@@ -247,40 +247,39 @@ fn star_layer(rd: vec3<f32>, cells: f32, salt: u32, density: f32, gain: f32) -> 
     let base = floor(g);
     // Pixels per grid cell: a face spans about 90 degrees.
     let cell_px = (1.5707963 / cells) / cam_pixel_angle();
-    var light = vec3<f32>(0.0);
-    for (var j = -1; j <= 1; j++) {
-        for (var i = -1; i <= 1; i++) {
-            let c = base + vec2<f32>(f32(i), f32(j));
-            let id = vec2<u32>(vec2<i32>(c));
-            let h = pcg(id.x + pcg(id.y + pcg(face * 7919u + salt)));
-            let h2 = pcg(h);
-            let h3 = pcg(h2);
-            if (f32(h & 0xffffu) / 65535.0 > density) {
-                continue;
-            }
-            let at = c + vec2<f32>(0.15 + 0.7 * f32(h2 & 0xffffu) / 65535.0, 0.15 + 0.7 * f32(h2 >> 16u) / 65535.0);
-            let d_px = length(g - at) * cell_px;
-            let mag = pow(f32(h3 & 0xffffu) / 65535.0, 9.0);
-            let t = f32(h3 >> 16u) / 65535.0;
-            let tint = mix(vec3<f32>(1.0, 0.72, 0.5), vec3<f32>(0.7, 0.82, 1.0), t);
-            light += tint * (0.012 + mag * 2.5) * gain * exp(-d_px * d_px * 1.1);
-        }
+    // A star keeps well inside its own cell, so no neighbour's light reaches this pixel.
+    let id = vec2<u32>(vec2<i32>(base));
+    let h = pcg(id.x + pcg(id.y + pcg(face * 7919u + salt)));
+    if (f32(h & 0xffffu) / 65535.0 > density) {
+        return vec3<f32>(0.0);
     }
-    return light;
+    let h2 = pcg(h);
+    let h3 = pcg(h2);
+    let at = base + vec2<f32>(0.28 + 0.44 * f32(h2 & 0xffffu) / 65535.0, 0.28 + 0.44 * f32(h2 >> 16u) / 65535.0);
+    let d_px = length(g - at) * cell_px;
+    let mag = pow(f32(h3 & 0xffffu) / 65535.0, 9.0);
+    let t = f32(h3 >> 16u) / 65535.0;
+    let tint = mix(vec3<f32>(1.0, 0.72, 0.5), vec3<f32>(0.7, 0.82, 1.0), t);
+    return tint * (0.012 + mag * 2.5) * gain * exp(-d_px * d_px * 1.1);
 }
 
 fn mesh(in: MeshInput) -> vec4<f32> {
     let px = in.position.xy;
     let rd = cam_ray(px);
-    let eye = cam_eye();
+    let stars = star_layer(rd, 150.0, 3u, 0.07, 0.4) + star_layer(rd, 48.0, 5u, 0.16, 1.0);
+    // numbers[4].z: 0 reads the kept panorama (image2), 1 marches the galaxy afresh, which
+    // only the views from outside it need.
+    if (fowlr_view.numbers[4].z < 0.5) {
+        let uv = vec2<f32>(atan2(rd.x, rd.z) / 6.2831853 + 0.5, 0.5 - asin(clamp(rd.y, -1.0, 1.0)) / 3.14159265);
+        let kept = textureSampleLevel(image2, image2_sampler, uv, 0.0);
+        let add = vec3<f32>(1.0) - exp(-stars * cam_exposure() * 1.6);
+        return vec4<f32>(kept.rgb + add * kept.a, 1.0);
+    }
     // Interleaved gradient noise: well spread step offsets with no visible pattern.
     let jitter = fract(52.9829189 * fract(dot(px, vec2<f32>(0.06711056, 0.00583715))));
-    let g = galaxy_light(eye, rd, jitter, 80);
-
+    let g = galaxy_light(cam_eye(), rd, jitter, 56);
     // numbers[4].y: the eye's adaptation; inside the disc the band stays faint.
     var light = g.rgb * 0.38 * fowlr_view.numbers[4].y;
-    // Background stars and a faint cosmic glow, dimmed where the galaxy's dust hides them.
-    let stars = star_layer(rd, 300.0, 3u, 0.22, 0.5) + star_layer(rd, 90.0, 5u, 0.3, 1.0);
     light += stars * g.a;
     light += vec3<f32>(0.0025, 0.003, 0.005) * g.a;
     return vec4<f32>(finish(light, cam_exposure(), px), 1.0);

@@ -1,8 +1,10 @@
 """Run the game on a hidden desktop and report its frame rate at a few places.
 
-    python tools/capture/perf.py [COSMOS_GOTO spec | galaxy]...
+    python tools/capture/perf.py [GALAXY_GOTO spec]...     e.g. galaxy cluster system home home,0.15
 
-Each place runs for a few seconds; the engine's own frame timing is sampled once a second.
+Every run is a new game with the home world fully built (GALAXY_STAGE=1).
+
+Each place runs for a few seconds while the engine's own frame time is sampled.
 """
 
 import json
@@ -12,8 +14,8 @@ import sys
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-FOWLR = ROOT / "fowlr" / "target" / "debug" / "fowlr.exe"
+ROOT = Path(os.environ.get("GALAXY_ROOT") or Path(__file__).resolve().parents[2])
+FOWLR = Path(__file__).resolve().parents[2] / "fowlr" / "target" / "debug" / "fowlr.exe"
 TMP = Path("G:/cosmos-work/tmp")
 PORT = 47323
 
@@ -24,12 +26,13 @@ def ctl(*args, timeout=30):
 
 def measure(spec):
     env = dict(os.environ)
-    env.update(TEMP=str(TMP), TMP=str(TMP), TMPDIR=str(TMP), COSMOS_MUTE="1")
-    if spec != "galaxy":
-        env["COSMOS_GOTO"] = spec
+    env.update(TEMP=str(TMP), TMP=str(TMP), TMPDIR=str(TMP), GALAXY_MUTE="1")
+    env.update(GALAXY_GOTO=spec.split("@")[0], GALAXY_STAGE="1", GALAXY_FRESH="1", GALAXY_SEED="7", GALAXY_DATA=str(TMP / "perf-data"))
+    for extra in spec.split("@")[1:]:
+        env[extra.split("=")[0]] = extra.split("=")[-1]
     log = open(TMP / "perf-game.log", "wb")
     game = subprocess.Popen(
-        [sys.executable, str(ROOT / "tools/capture/hidden.py"), "--timeout", "600", "--cwd", str(ROOT), "--",
+        [sys.executable, str(Path(__file__).resolve().parent / "hidden.py"), "--timeout", "600", "--cwd", str(ROOT), "--",
          str(FOWLR), "dev", ".", "--control", str(PORT)],
         env=env, stdout=log, stderr=subprocess.STDOUT)
     try:
@@ -38,13 +41,14 @@ def measure(spec):
             if game.poll() is not None or time.time() - start > 900:
                 return "did not start"
             time.sleep(1)
-        time.sleep(4)
-        samples = []
-        for _ in range(6):
-            s = json.loads(ctl("status").stdout)
-            samples.append((s.get("fps"), s.get("frame_ms")))
-            time.sleep(1)
-        return samples
+        time.sleep(5)
+        ms = []
+        for _ in range(60):
+            ms.append(json.loads(ctl("status").stdout).get("frame_ms") or 0.0)
+            time.sleep(0.1)
+        ms.sort()
+        # The machine is in use while this runs; the median frame is the honest figure.
+        return f"median {ms[30]:.1f} ms, best quarter {ms[15]:.1f} ms, worst quarter {ms[45]:.1f} ms"
     finally:
         game.terminate()
         try:

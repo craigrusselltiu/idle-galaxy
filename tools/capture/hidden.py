@@ -130,7 +130,7 @@ def fail(what):
 
 
 def run(command, cwd=None, timeout=120.0):
-    name = f"cosmos-capture-{os.getpid()}"
+    name = f"idle-galaxy-capture-{os.getpid()}"
     desktop = user32.CreateDesktopW(name, None, None, 0, DESKTOP_ALL, None)
     if not desktop:
         fail("CreateDesktop")

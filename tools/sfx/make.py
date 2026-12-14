@@ -279,9 +279,67 @@ def ready():
     return pan(a, -0.2) + pan(b, 0.2)
 
 
+def laser():
+    """A short falling zap."""
+    t = t_axis(0.22)
+    hz = 2400 * np.exp(-t * 16) + 260
+    s = np.sin(2 * np.pi * np.cumsum(hz) / RATE) * env(t, 0.002, 0.05) * 0.3
+    s += RNG.standard_normal(t.size) * env(t, 0.001, 0.012) * 0.08
+    return pan(s, 0)
+
+
+def boom():
+    """A thump with a tail of rubble."""
+    t = t_axis(0.9)
+    thump = np.sin(2 * np.pi * np.cumsum(120 * np.exp(-t * 9) + 38) / RATE) * env(t, 0.003, 0.16) * 0.6
+    noise = RNG.standard_normal(t.size)
+    # Low-passed noise: a running mean, twice.
+    for _ in range(2):
+        noise = np.convolve(noise, np.ones(48) / 48, mode="same")
+    rubble = noise * env(t, 0.004, 0.22) * 1.6
+    return pan(thump, 0) + np.stack([rubble, np.roll(rubble, 331)]) * 0.7
+
+
+def alarm():
+    """Two rising tones, twice: something is coming."""
+    t = t_axis(1.1)
+    s = np.zeros_like(t)
+    for start in (0.0, 0.5):
+        tt = t - start
+        m = (tt >= 0) & (tt < 0.42)
+        hz = 520 + 360 * np.clip(tt[m] / 0.4, 0, 1)
+        tone = np.sin(2 * np.pi * np.cumsum(hz) / RATE)
+        s[m] += (tone + 0.3 * np.sin(4 * np.pi * np.cumsum(hz) / RATE)) * np.sin(np.pi * tt[m] / 0.42) ** 0.5 * 0.16
+    return pan(s, 0)
+
+
+def launch():
+    """Engines winding up and away."""
+    t = t_axis(1.5)
+    hz = 70 * np.exp(t * 1.5)
+    roar = np.sin(2 * np.pi * np.cumsum(hz) / RATE) + 0.5 * np.sin(2 * np.pi * np.cumsum(hz * 1.5) / RATE)
+    noise = np.convolve(RNG.standard_normal(t.size), np.ones(20) / 20, mode="same")
+    shape = np.sin(np.pi * np.clip(t / 1.5, 0, 1)) ** 1.5
+    s = (roar * 0.14 + noise * 0.5) * shape
+    return np.stack([s * (1 - t / 1.5 * 0.6), s * (0.4 + t / 1.5 * 0.6)])
+
+
+def victory():
+    """A rising fanfare of bells."""
+    t = t_axis(2.4)
+    s = np.zeros((2, t.size))
+    for k, hz in enumerate((523.3, 659.3, 784.0, 1046.5, 1318.5)):
+        d = int(k * 0.13 * RATE)
+        g = np.zeros_like(t)
+        g[d:] = bell(t[: t.size - d], hz, 2.0, 1.2, 0.9) * 0.13
+        s += pan(g, -0.5 + 0.25 * k)
+    return s
+
+
 if __name__ == "__main__":
     for name, make in [("claim", claim), ("collect", collect), ("build", build), ("discover", discover),
-                       ("refused", refused), ("ready", ready)]:
+                       ("refused", refused), ("ready", ready), ("laser", laser), ("boom", boom),
+                       ("alarm", alarm), ("launch", launch), ("victory", victory)]:
         save(name, make())
     save("ambient_space", ambient_space(), quality=4)
     save("ambient_system", ambient_system(), quality=4)

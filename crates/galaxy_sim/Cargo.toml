@@ -1,0 +1,15 @@
+[package]
+name = "galaxy_sim"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# The rules of Idle Galaxy: what can be built and trained, how battles go, what the rival
+# factions do. No engine types, so all of it is unit-tested here.
+[dependencies]
+galaxy_core = { path = "../galaxy_core" }
+glam = "0.34"
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"

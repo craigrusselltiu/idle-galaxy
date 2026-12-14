@@ -1,74 +1,169 @@
-//! Interface shapes drawn with `shaders/ui.wgsl`: panels, ring markers, glow dots, bars.
-//! Colours are written as on screen (sRGB) and decoded here, since the interface blends in
-//! linear light.
+//! What the interface is drawn with: plates with two corners cut, hairlines, stroke icons and
+//! text in one condensed face. Shapes come from `shaders/ui.wgsl`. Colours are written as on
+//! screen (sRGB) and decoded for the shader here, since the interface blends in linear light.
 
-use crate::UI;
 use fowlr::prelude::*;
 use fowlr::{Hit, Ui};
 
-const PANEL: f32 = 0.0;
-const RING: f32 = 1.0;
-const DOT: f32 = 2.0;
-const BAR: f32 = 3.0;
+pub const TEXT: Color = Color::rgb(0.91, 0.93, 0.96);
+pub const DIM: Color = Color::rgb(0.58, 0.63, 0.69);
+pub const FAINT: Color = Color::rgb(0.36, 0.41, 0.47);
+pub const ACCENT: Color = Color::rgb(0.25, 0.92, 0.78);
+pub const WARN: Color = Color::rgb(1.0, 0.72, 0.3);
+pub const BAD: Color = Color::rgb(1.0, 0.36, 0.39);
+pub const PLATE: Color = Color::rgba(0.035, 0.05, 0.075, 0.9);
+pub const RAISED: Color = Color::rgba(0.075, 0.1, 0.14, 0.96);
+pub const LIT: Color = Color::rgba(0.12, 0.17, 0.23, 0.98);
+pub const LINE: Color = Color::rgba(1.0, 1.0, 1.0, 0.1);
+/// Ore, biomass, helium-3, energy.
+pub const RES: [Color; 4] = [Color::rgb(0.91, 0.64, 0.36), Color::rgb(0.53, 0.85, 0.42), Color::rgb(0.49, 0.77, 1.0), Color::rgb(1.0, 0.86, 0.37)];
 
-fn linear(c: Color) -> [f32; 4] {
+/// Icon numbers in `shaders/ui.wgsl`; the first four are the resources, in order.
+pub mod icons {
+    pub const TROOPS: u32 = 4;
+    pub const SHIPS: u32 = 5;
+    pub const SHIELD: u32 = 6;
+    pub const ATTACK: u32 = 7;
+    pub const HOME: u32 = 8;
+    pub const FLAG: u32 = 9;
+    pub const CLOCK: u32 = 10;
+    pub const WARN: u32 = 11;
+    pub const SOUND: u32 = 12;
+    pub const MUTED: u32 = 13;
+    pub const FULL: u32 = 14;
+    pub const PLUS: u32 = 15;
+    pub const MINUS: u32 = 16;
+    pub const CLOSE: u32 = 17;
+    pub const STAR: u32 = 18;
+    pub const NEXT: u32 = 19;
+    pub const LOOT: u32 = 20;
+    pub const BUILD: u32 = 21;
+    pub const MAP: u32 = 22;
+    pub const BACK: u32 = 23;
+}
+
+pub fn linear(c: Color) -> [f32; 4] {
     let f = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
     [f(c.r), f(c.g), f(c.b), c.a]
 }
 
-fn shape(ctx: &mut Ctx, rect: Rect, kind: f32, radius: f32, fill: Color, edge: Color, width: f32, progress: f32) {
+#[allow(clippy::too_many_arguments)]
+fn shape(ctx: &mut Ctx, layer: Layer, rect: Rect, kind: f32, cut: f32, fill: Color, edge: Color, width: f32, amount: f32, icon: u32) {
     let mut m = Material::new(ctx.shader("shaders/ui.wgsl"));
-    m.params[0] = [rect.w, rect.h, radius, kind];
+    m.params[0] = [rect.w, rect.h, cut, kind];
     m.params[1] = linear(fill);
     m.params[2] = linear(edge);
-    m.params[3] = [width, 0.9, progress, 0.0];
-    ctx.draw.rect(UI, rect, Color::WHITE).material(m);
+    m.params[3] = [width, 0.7, amount, icon as f32];
+    ctx.draw.rect(layer, rect, Color::WHITE).material(m);
 }
 
-/// A rounded glass panel with a hairline edge.
-pub fn panel(ctx: &mut Ctx, rect: Rect, radius: f32, fill: Color, edge: Color) {
-    shape(ctx, rect, PANEL, radius, fill, edge, 1.0, 0.0);
+/// A plate: a rectangle with its top-right and bottom-left corners cut, and a hairline edge.
+pub fn plate(ctx: &mut Ctx, layer: Layer, rect: Rect, cut: f32, fill: Color, edge: Color) {
+    shape(ctx, layer, rect, 0.0, cut, fill, edge, 1.0, 0.0, 0);
 }
 
-/// A circle outline around `at`.
-pub fn ring(ctx: &mut Ctx, at: Vec2, r: f32, width: f32, edge: Color, fill: Color) {
-    let s = r * 2.0 + 4.0;
-    shape(ctx, Rect::new(at.x - s * 0.5, at.y - s * 0.5, s, s), RING, 0.0, fill, edge, width, 0.0);
+/// A flat fill.
+pub fn fill(ctx: &mut Ctx, layer: Layer, rect: Rect, color: Color) {
+    shape(ctx, layer, rect, 0.0, 0.0, color, Color::CLEAR, 0.0, 0.0, 0);
+}
+
+/// The first `amount` of a ring round `at`, clockwise from the top.
+pub fn arc(ctx: &mut Ctx, layer: Layer, at: Vec2, r: f32, width: f32, color: Color, amount: f32) {
+    let s = r * 2.0 + 2.0;
+    shape(ctx, layer, Rect::new(at.x - s * 0.5, at.y - s * 0.5, s, s), 1.0, 0.0, Color::CLEAR, color, width, amount, 0);
 }
 
 /// A soft glowing dot.
-pub fn dot(ctx: &mut Ctx, at: Vec2, r: f32, color: Color) {
-    let s = r * 2.0;
-    shape(ctx, Rect::new(at.x - r, at.y - r, s, s), DOT, 0.0, color, color, 0.0, 0.0);
+pub fn dot(ctx: &mut Ctx, layer: Layer, at: Vec2, r: f32, color: Color) {
+    shape(ctx, layer, Rect::new(at.x - r, at.y - r, r * 2.0, r * 2.0), 2.0, 0.0, color, color, 0.0, 0.0, 0);
+}
+
+/// A bar filled to `amount` (0 to 1) from the left.
+pub fn bar(ctx: &mut Ctx, layer: Layer, rect: Rect, amount: f32, track: Color, fill: Color) {
+    shape(ctx, layer, rect, 3.0, 0.0, track, fill, 0.0, amount.clamp(0.0, 1.0), 0);
+}
+
+pub fn icon(ctx: &mut Ctx, layer: Layer, at: Vec2, size: f32, index: u32, color: Color) {
+    shape(ctx, layer, Rect::new(at.x - size * 0.5, at.y - size * 0.5, size, size), 4.0, 0.0, color, color, 0.0, 0.0, index);
+}
+
+pub fn diamond(ctx: &mut Ctx, layer: Layer, at: Vec2, r: f32, fill: Color, edge: Color) {
+    shape(ctx, layer, Rect::new(at.x - r, at.y - r, r * 2.0, r * 2.0), 5.0, 0.0, fill, edge, 1.6, 0.0, 0);
+}
+
+pub fn font(ctx: &mut Ctx, bold: bool) -> Font {
+    ctx.font(if bold { "fonts/BarlowCondensed-SemiBold.ttf" } else { "fonts/BarlowCondensed-Medium.ttf" })
+}
+
+/// Text with its top-left (or, by `align`, its top-middle or top-right) at `pos`.
+pub fn text(ctx: &mut Ctx, layer: Layer, pos: Vec2, size: f32, color: Color, bold: bool, align: f32, s: &str) {
+    let f = font(ctx, bold);
+    ctx.draw.text(layer, pos, size, color, s).align(align).font(f);
+}
+
+/// Text centred up and down on `y`.
+pub fn label(ctx: &mut Ctx, layer: Layer, x: f32, y: f32, size: f32, color: Color, bold: bool, align: f32, s: &str) {
+    text(ctx, layer, vec2(x, y - size * 0.62), size, color, bold, align, s);
+}
+
+pub fn width(ctx: &mut Ctx, layer: Layer, size: f32, bold: bool, s: &str) -> f32 {
+    let f = font(ctx, bold);
+    ctx.text_size(layer, &fowlr::TextBlock::new(s, f, size, Color::WHITE), f32::INFINITY).x
 }
 
 /// Covers a rectangle so the scene under it is not hovered or clicked.
-pub fn block(ctx: &mut Ctx, rect: Rect) {
-    ctx.ui.block(ctx.input, UI, rect, 0.0);
+pub fn block(ctx: &mut Ctx, layer: Layer, rect: Rect) {
+    ctx.ui.block(ctx.input, layer, rect, 0.0);
 }
 
-/// A button: a rounded pill with a centred label, lit on hover. Clicks count only when
-/// `enabled`.
-pub fn button(ctx: &mut Ctx, key: &str, rect: Rect, label: &str, font: Font, enabled: bool, alpha: f32) -> Hit {
-    let id = Ui::id(key);
-    let mut hit = ctx.ui.hit(ctx.input, id, UI, rect, 1.0);
-    let accent = Color::rgba(0.48, 0.78, 1.0, 1.0);
-    let (fill, edge, text) = if !enabled {
-        (Color::rgba(1.0, 1.0, 1.0, 0.03 * alpha), Color::rgba(1.0, 1.0, 1.0, 0.08 * alpha), Color::rgba(0.7, 0.75, 0.85, 0.35 * alpha))
-    } else if hit.held {
-        (Color::rgba(0.48, 0.78, 1.0, 0.32 * alpha), Color::rgba(0.48, 0.78, 1.0, 0.8 * alpha), Color::rgba(1.0, 1.0, 1.0, alpha))
-    } else if hit.hovered {
-        (Color::rgba(0.48, 0.78, 1.0, 0.2 * alpha), Color::rgba(0.48, 0.78, 1.0, 0.65 * alpha), Color::rgba(1.0, 1.0, 1.0, alpha))
+pub fn hit(ctx: &mut Ctx, layer: Layer, key: impl std::hash::Hash, rect: Rect) -> Hit {
+    ctx.ui.hit(ctx.input, Ui::id(key), layer, rect, 1.0)
+}
+
+/// A button: a small plate with a centred label, in `tone`. Clicks count only when `enabled`.
+pub fn button(ctx: &mut Ctx, layer: Layer, key: impl std::hash::Hash, rect: Rect, label_text: &str, tone: Color, enabled: bool) -> Hit {
+    let mut h = hit(ctx, layer, key, rect);
+    let (fill, edge, ink) = if !enabled {
+        (Color::rgba(1.0, 1.0, 1.0, 0.03), Color::rgba(1.0, 1.0, 1.0, 0.08), FAINT)
+    } else if h.held {
+        (tone.alpha(0.42), tone, Color::WHITE)
+    } else if h.hovered {
+        (tone.alpha(0.26), tone.alpha(0.9), Color::WHITE)
     } else {
-        (Color::rgba(0.48, 0.78, 1.0, 0.1 * alpha), Color::rgba(0.48, 0.78, 1.0, 0.35 * alpha), Color { a: alpha, ..accent })
+        (tone.alpha(0.13), tone.alpha(0.5), tone)
     };
-    panel(ctx, rect, rect.h * 0.5, fill, edge);
-    ctx.draw.text(UI, vec2(rect.x + rect.w * 0.5, rect.y + rect.h * 0.5 - 7.5), 13.0, text, label).align(0.5).font(font);
-    hit.clicked &= enabled;
-    hit
+    plate(ctx, layer, rect, 7.0, fill, edge);
+    label(ctx, layer, rect.x + rect.w * 0.5, rect.y + rect.h * 0.5, (rect.h * 0.46).clamp(13.0, 18.0), ink, true, 0.5, label_text);
+    h.clicked &= enabled;
+    h
 }
 
-/// A thin bar filled to `progress` (0 to 1).
-pub fn bar(ctx: &mut Ctx, rect: Rect, progress: f32, track: Color, fill: Color) {
-    shape(ctx, rect, BAR, rect.h * 0.5, track, fill, 0.0, progress.clamp(0.0, 1.0));
+/// A square button holding an icon.
+pub fn icon_button(ctx: &mut Ctx, layer: Layer, key: impl std::hash::Hash, rect: Rect, index: u32, tone: Color) -> Hit {
+    let h = hit(ctx, layer, key, rect);
+    let (fill, edge) = if h.held { (tone.alpha(0.35), tone) } else if h.hovered { (tone.alpha(0.2), tone.alpha(0.8)) } else { (PLATE, LINE) };
+    plate(ctx, layer, rect, 6.0, fill, edge);
+    icon(ctx, layer, rect.center(), rect.h * 0.56, index, if h.hovered { Color::WHITE } else { tone });
+    h
+}
+
+/// An amount in few characters: 842, 1,204, 12.3k, 1.2M.
+pub fn num(v: f64) -> String {
+    let v = v.max(0.0);
+    if v < 1000.0 {
+        format!("{}", v.floor() as u32)
+    } else if v < 10_000.0 {
+        let n = v.floor() as u32;
+        format!("{},{:03}", n / 1000, n % 1000)
+    } else if v < 1.0e6 {
+        format!("{:.1}k", v / 1000.0)
+    } else {
+        format!("{:.1}M", v / 1.0e6)
+    }
+}
+
+/// Seconds as m:ss, or h:mm:ss.
+pub fn clock(secs: f64) -> String {
+    let s = secs.max(0.0).ceil() as u64;
+    if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) }
 }
