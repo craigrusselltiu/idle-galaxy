@@ -15,6 +15,7 @@ All notable changes to this project are documented here. The format follows
   there, and `C` and Copy put the link on the clipboard.
 - Test tools for the browser build: a local relay, bot pilots and a headless driver
   (`tools/web`), and `cosmos_core`'s `where` example.
+- A README for players, with a screenshot, and third-party notices (`THIRD_PARTY.md`).
 
 ### Changed
 

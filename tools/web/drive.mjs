@@ -1,5 +1,9 @@
 // Serves out/site, opens it in headless Chromium (muted), clicks Enter and runs steps.
 // node drive.mjs <site dir> <out dir> [steps.json]
+// Steps are a JSON list such as [["wait",3000],["key","Escape"],["click",800,450],["shot","1"]].
+// Ops: wait ms, shot name, move x y, click x y, drag [x,y] [x,y], wheel dy, key name,
+// type text, hash address, reload, eval js. URL opens a live site instead of <site dir>,
+// QUERY is appended to the page's link, NOENTER skips the Enter button.
 import { chromium } from "playwright-core";
 import http from "node:http";
 import fs from "node:fs";
