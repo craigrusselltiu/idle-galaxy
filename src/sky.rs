@@ -32,7 +32,7 @@ fn ensure(ctx: &mut Ctx) {
         return;
     }
     let seed = cosmos_core::UNIVERSE_SEED as u32;
-    let started = std::time::Instant::now();
+    let started = web_time::Instant::now();
     let rgba = galaxy::bake(MAP_SIZE, seed);
     let map = ctx.host.make_image("cosmos/galaxy-map", MAP_SIZE as u32, MAP_SIZE as u32, &rgba);
     let stars = galaxy::sample_stars(GALAXY_STARS, cosmos_core::UNIVERSE_SEED);

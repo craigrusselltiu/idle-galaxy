@@ -11,16 +11,21 @@ What the game is: [SPEC.md](SPEC.md). Keep it current when behaviour changes.
 - `shaders/*.wgsl` and `shaders/lib/*.wgsl`: shader sources. `#include "name"` pulls a library.
   `src/shaderpp.rs` writes the assembled files to `assets/shaders/` (development builds, twice
   a second). Never edit `assets/shaders/` by hand; commit it with its source.
-- `crates/cosmos_proto`: the Frontier's messages and rules (costs, timers, production), shared
-  by the game and the server so both compute the same base state.
-- `server/`: `cosmos-server`, newline-delimited JSON over TCP, a thread per connection, state
-  saved atomically to a JSON file. It validates every address against the seed.
-- `src/net.rs` runs the connection on its own thread inside a transient resource, so a code
-  reload stops and rejoins it. `src/frontier.rs` holds what the server said; `src/inspector.rs`
-  draws the card and sends actions; `src/presence.rs` draws other pilots and claims.
-- `fowlr/`: a junction to a pinned Fowlr worktree (`G:\cosmos-work\fowlr`, revision in
-  `fowlr.rev`). Never edit the engine from here. Engine changes belong in the Fowlr repository
-  and need its formal verifications rerun.
+- `crates/cosmos_proto`: the Frontier's requests and rules (costs, timers, production) and
+  `state.rs`, the Frontier itself: it answers requests, validates addresses against the seed
+  and merges other pilots' logbooks (earliest discovery or claim wins). Unit-tested there.
+- `src/link.rs` holds the local Frontier in a transient resource and saves it through
+  `src/platform.rs` (files on the desktop, localStorage, the page's link, randomness in a
+  browser). In a browser `src/relay.rs` (wasm only) talks to Nostr relays over WebSockets;
+  `src/nostr.rs` signs and verifies events. `src/frontier.rs` holds what the Frontier said;
+  `src/inspector.rs` draws the card and sends actions; `src/presence.rs` draws other pilots.
+- `web/`: the browser entry crate (`cosmos_web`, links the game with Fowlr's web host) and
+  `index.html`. `tools/web/build.sh` builds `out/site`; `deploy.sh` publishes it to the
+  `gh-pages` branch of github.com/craigrusselltiu/cosmos (Pages serves it). Fowlr is a
+  private repository, so the site is built here, not in CI.
+- `fowlr/`: a junction to a pinned Fowlr worktree (`G:\cosmos-work\fowlr-cw`, branch
+  `cosmos-web` of the Fowlr repository: main plus the `web` branch's browser host and the
+  fixes Cosmos needed; revision in `fowlr.rev`). Engine changes are made on that branch.
 
 ## Engine facts that shape the code
 
@@ -32,6 +37,8 @@ What the game is: [SPEC.md](SPEC.md). Keep it current when behaviour changes.
 - Targets are 8-bit. Shaders tone-map and dither themselves (`finish` in `lib/color.wgsl`).
 - Statics reset on a module reload; caches live in resources as `#[fowlr(skip)]` fields.
 - `ctx.text_size` is 0 for the built-in font, so the interface loads Inter from `assets/fonts`.
+- A browser has one thread and no files: anything blocking (a channel wait, a GPU error
+  scope) panics there, `std::time` panics (use `web_time`), and assets come from the page.
 - There is no way to focus a text field from code: fields are always visible and the player
   clicks into them. Gate keys on `ctx.ui.keyboard_owned()`.
 - Interface hits are picked by z, then by insertion order (later wins ties). `ui::button` uses
@@ -49,10 +56,14 @@ python tools/capture/shot.py out.png   # run on a hidden desktop, muted, and sav
 
 `shot.py --cam "yaw,pitch,distance"` places the camera. `tools/capture/journey.py script.json`
 drives the game with scripted pointer, key and text input and saves frames (interface units
-are 1920x1080; see its docstring). `tools/capture/perf.py` samples the frame rate. For Frontier
-work run `cosmos-server --data G:/cosmos-work/tmp/x.json`, set `COSMOS_PILOT` to a token file
-under `G:/cosmos-work/tmp`, and `python tools/frontier/bots.py ADDRESS` for other pilots. Never open a visible window or play
-sound while testing; `tools/capture/hidden.py` runs the game on its own desktop.
+are 1920x1080; see its docstring). `tools/capture/perf.py` samples the frame rate. Set
+`COSMOS_DATA` to a folder under `G:/cosmos-work/tmp` so tests never touch the real pilot.
+Never open a visible window or play sound while testing; `tools/capture/hidden.py` runs the
+game on its own desktop.
+
+The browser build is tested headless and muted with `tools/web/drive.mjs` (see the README):
+it records clipboard writes instead of making them. Use `?relay=ws://127.0.0.1:7447` with
+`tools/web/relay.mjs`, or `?ns=cosmos-test` on public relays, never the real namespace.
 
 ## Machine
 

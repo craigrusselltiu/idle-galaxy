@@ -164,9 +164,9 @@ pub fn named(fr: &Frontier, f: &Focus, (name, sub): (String, String)) -> (String
 
 /// The pilot and their bank at the top right; a toast above the hints.
 fn frontier_bar(ctx: &mut Ctx, (reg, bold): (Font, Font), right: f32, top: f32, time: f32) {
-    let (online, callsign, colour, bank, others, toast) = {
+    let (online, callsign, colour, bank, others, toast, relays) = {
         let f = ctx.world.res::<Frontier>();
-        (f.online && f.pilot != 0, f.callsign.clone(), f.colour, f.bank, f.pilots.len(), f.toast.clone())
+        (f.online && f.pilot != 0, f.callsign.clone(), f.colour, f.bank, f.pilots.len(), f.toast.clone(), f.relays)
     };
     if !online {
         ui::dot(ctx, vec2(right - 6.0, top + 12.0), 6.0, Color::rgba(0.7, 0.75, 0.85, 0.35));
@@ -182,7 +182,13 @@ fn frontier_bar(ctx: &mut Ctx, (reg, bold): (Font, Font), right: f32, top: f32, 
             x -= tw + 34.0;
         }
         let pulse = 0.75 + 0.25 * (time * 2.0).sin();
-        let who = if others > 0 { format!("{callsign}   ·   {others} online") } else { callsign.clone() };
+        // In a browser, how the line to other pilots is doing.
+        let who = match relays {
+            (_, 0) => callsign.clone(),
+            (0, _) => format!("{callsign}   ·   linking"),
+            _ if others > 0 => format!("{callsign}   ·   {others} online"),
+            _ => format!("{callsign}   ·   linked"),
+        };
         let ww = text_width(ctx, &who, reg, 14.0);
         // Your call sign: click it to change it.
         let hit = ctx.ui.hit(ctx.input, Ui::id("callsign"), UI, Rect::new(x - ww - 30.0, top - 4.0, ww + 30.0, 28.0), 1.0);
@@ -256,7 +262,7 @@ pub fn draw(ctx: &mut Ctx) {
         // A first run (no pilot yet) opens the help by itself.
         if !hud.help_checked {
             hud.help_checked = true;
-            hud.help = crate::frontier::first_run() && std::env::var_os("COSMOS_SCRIPTED").is_none();
+            hud.help = ctx.world.res::<crate::frontier::Frontier>().first_run && std::env::var_os("COSMOS_SCRIPTED").is_none();
         }
         if ctx.input.pressed(Key::F1) && !typing {
             hud.help = !hud.help;

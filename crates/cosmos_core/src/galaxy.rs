@@ -58,23 +58,29 @@ pub const MAP_EXTENT: f32 = 64.0;
 /// A: small-scale clumping. The sky shader reads it instead of evaluating noise per step.
 pub fn bake(size: usize, seed: u32) -> Vec<u8> {
     let mut out = vec![0u8; size * size * 4];
-    let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+    // A browser page has one thread; elsewhere the rows are shared out.
+    let threads = if cfg!(target_arch = "wasm32") { 1 } else { std::thread::available_parallelism().map_or(4, |n| n.get()) };
     let rows_per = size.div_ceil(threads);
-    std::thread::scope(|s| {
-        for (chunk_index, chunk) in out.chunks_mut(rows_per * size * 4).enumerate() {
-            s.spawn(move || {
-                for (row_in_chunk, row) in chunk.chunks_mut(size * 4).enumerate() {
-                    let j = chunk_index * rows_per + row_in_chunk;
-                    let z = ((j as f32 + 0.5) / size as f32 * 2.0 - 1.0) * MAP_EXTENT;
-                    for i in 0..size {
-                        let x = ((i as f32 + 0.5) / size as f32 * 2.0 - 1.0) * MAP_EXTENT;
-                        let texel = bake_texel(x, z, seed);
-                        row[i * 4..i * 4 + 4].copy_from_slice(&texel);
-                    }
-                }
-            });
+    let fill = move |chunk_index: usize, chunk: &mut [u8]| {
+        for (row_in_chunk, row) in chunk.chunks_mut(size * 4).enumerate() {
+            let j = chunk_index * rows_per + row_in_chunk;
+            let z = ((j as f32 + 0.5) / size as f32 * 2.0 - 1.0) * MAP_EXTENT;
+            for i in 0..size {
+                let x = ((i as f32 + 0.5) / size as f32 * 2.0 - 1.0) * MAP_EXTENT;
+                let texel = bake_texel(x, z, seed);
+                row[i * 4..i * 4 + 4].copy_from_slice(&texel);
+            }
         }
-    });
+    };
+    if threads == 1 {
+        fill(0, &mut out);
+    } else {
+        std::thread::scope(|s| {
+            for (chunk_index, chunk) in out.chunks_mut(rows_per * size * 4).enumerate() {
+                s.spawn(move || fill(chunk_index, chunk));
+            }
+        });
+    }
     out
 }
 

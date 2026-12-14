@@ -1,9 +1,9 @@
-//! The Frontier from the game's side: the pilot, what the server has said, and the requests
-//! the interface makes. Without a server the universe works as before and panels say so.
+//! The Frontier from the game's side: the pilot, what the Frontier has said, and the requests
+//! the interface makes. The Frontier itself runs in the game (link.rs).
 
 use crate::cam::Cam;
 use crate::hud::Frame;
-use crate::net::{Event, Net};
+use crate::link::Link;
 use crate::universe::{Focus, Universe, PLANET, STAR};
 use cosmos_core::address::Address;
 use cosmos_core::star::StarClass;
@@ -25,9 +25,13 @@ pub struct Frontier {
     pub colour: [f32; 3],
     #[fowlr(skip)]
     pub version: u64,
+    /// True when this machine had no saved Frontier.
     #[fowlr(skip)]
-    pub next_id: u64,
-    /// Server time (unix seconds) and the game time it arrived at.
+    pub first_run: bool,
+    /// Relays connected and tried (browser only).
+    #[fowlr(skip)]
+    pub relays: (usize, usize),
+    /// Frontier time (unix seconds) and the wall time it arrived at.
     #[fowlr(skip)]
     pub server_now: i64,
     #[fowlr(skip)]
@@ -67,25 +71,8 @@ pub fn address(f: &Focus) -> Option<String> {
     }
 }
 
-fn token_path() -> std::path::PathBuf {
-    if let Some(p) = std::env::var_os("COSMOS_PILOT") {
-        return p.into();
-    }
-    let base = std::env::var_os("APPDATA").or_else(|| std::env::var_os("HOME")).unwrap_or_else(|| ".".into());
-    std::path::Path::new(&base).join("Cosmos").join("pilot.token")
-}
-
-/// True before this machine has ever met the server as a pilot.
-pub fn first_run() -> bool {
-    !token_path().exists()
-}
-
-fn server() -> String {
-    std::env::var("COSMOS_SERVER").unwrap_or_else(|_| cosmos_proto::DEFAULT_SERVER.to_string())
-}
-
 impl Frontier {
-    /// The server's clock now, estimated from the last sync.
+    /// The Frontier's clock now, estimated from the last sync.
     pub fn now(&self) -> i64 {
         self.server_now + (crate::universe::wall_seconds() - self.synced_at) as i64
     }
@@ -114,99 +101,78 @@ pub fn base_now(base: &Base, kind: PlanetKind, class: StarClass, now: i64) -> Ba
     b
 }
 
-/// Sends a request to the server; false when offline.
+/// Sends a request to the Frontier; false before it is open.
 pub fn send(ctx: &mut Ctx, body: Request) -> bool {
-    if !ctx.world.res::<Frontier>().online || !ctx.world.has_res::<Net>() {
+    if !ctx.world.res::<Frontier>().online || !ctx.world.has_res::<Link>() {
         return false;
     }
-    let id = {
-        let mut f = ctx.world.res_mut::<Frontier>();
-        f.next_id += 1;
-        f.next_id
-    };
-    ctx.world.res::<Net>().send(id, body);
+    ctx.world.res_mut::<Link>().send(body);
     true
 }
 
 pub fn update(ctx: &mut Ctx) {
-    if std::env::var_os("COSMOS_OFFLINE").is_some() {
-        return;
-    }
-    if !ctx.world.has_res::<Net>() {
-        ctx.world.set(Net::start(&server()));
+    if !ctx.world.has_res::<Link>() {
+        let link = Link::open();
+        let first_run = link.first_run();
+        ctx.world.set(link);
+        let mut f = ctx.world.res_mut::<Frontier>();
+        f.online = true;
+        f.first_run = first_run;
+        f.version = 0;
     }
     let time = ctx.time;
-    let events = ctx.world.res::<Net>().poll();
-    for e in events {
-        match e {
-            Event::Online => {
-                let token = std::fs::read_to_string(token_path()).ok().map(|t| t.trim().to_string());
-                {
-                    let mut f = ctx.world.res_mut::<Frontier>();
-                    f.online = true;
-                    f.version = 0;
-                    f.pilot = 0;
-                }
-                send(ctx, Request::Hello { token, callsign: None });
-            }
-            Event::Offline => {
+    let replies = ctx.world.res_mut::<Link>().poll();
+    let relays = ctx.world.res::<Link>().relays();
+    ctx.world.res_mut::<Frontier>().relays = relays;
+    for reply in replies {
+        match reply {
+            Reply::Welcome { pilot, callsign, colour, .. } => {
                 let mut f = ctx.world.res_mut::<Frontier>();
-                f.online = false;
-                f.pilot = 0;
-                f.pilots.clear();
+                f.pilot = pilot;
+                f.callsign = callsign;
+                f.colour = colour;
+                f.last_sync = f32::MIN;
+                f.visited = None;
             }
-            Event::Reply(r) => match r.body {
-                Reply::Welcome { token, pilot, callsign, colour } => {
-                    let path = token_path();
-                    if let Some(dir) = path.parent() {
-                        let _ = std::fs::create_dir_all(dir);
-                    }
-                    let _ = std::fs::write(&path, &token);
-                    let mut f = ctx.world.res_mut::<Frontier>();
-                    f.pilot = pilot;
-                    f.callsign = callsign;
-                    f.colour = colour;
-                    f.last_sync = f32::MIN;
-                    f.visited = None;
+            Reply::World { now, version, pilots, bank, places } => {
+                let mut f = ctx.world.res_mut::<Frontier>();
+                f.server_now = now;
+                f.synced_at = crate::universe::wall_seconds();
+                f.version = f.version.max(version);
+                f.pilots = pilots;
+                f.bank = bank;
+                for p in places {
+                    f.places.insert(p.addr.clone(), p);
                 }
-                Reply::World { now, version, pilots, bank, places } => {
-                    let mut f = ctx.world.res_mut::<Frontier>();
-                    f.server_now = now;
-                    f.synced_at = crate::universe::wall_seconds();
-                    f.version = f.version.max(version);
-                    f.pilots = pilots;
-                    f.bank = bank;
-                    for p in places {
-                        f.places.insert(p.addr.clone(), p);
+            }
+            Reply::Done { message } => {
+                let mut f = ctx.world.res_mut::<Frontier>();
+                if message.starts_with("Call sign") {
+                    if let Some(c) = f.pending_callsign.take() {
+                        f.callsign = cosmos_proto::clean_callsign(&c).unwrap_or(c);
                     }
                 }
-                Reply::Done { message } => {
-                    let mut f = ctx.world.res_mut::<Frontier>();
-                    if message.starts_with("Call sign") {
-                        if let Some(c) = f.pending_callsign.take() {
-                            f.callsign = cosmos_proto::clean_callsign(&c).unwrap_or(c);
-                        }
-                    }
-                    if !message.is_empty() {
-                        let first = message.split([' ', ':']).next().unwrap_or("");
-                        f.cue = Some(match first {
-                            "Claimed" => "claim",
-                            "Collected" => "collect",
-                            "Discovered" => "discover",
-                            _ => "build",
-                        });
-                        f.say(message, true, time);
-                    }
-                    // Fetch the change now rather than at the next tick.
-                    f.last_sync = f32::MIN;
+                if !message.is_empty() {
+                    let first = message.split([' ', ':']).next().unwrap_or("");
+                    f.cue = Some(match first {
+                        "Claimed" => "claim",
+                        "Collected" => "collect",
+                        "Discovered" => "discover",
+                        "Lost" => "refused",
+                        _ => "build",
+                    });
+                    let good = first != "Lost";
+                    f.say(message, good, time);
                 }
-                Reply::Refused { reason } => {
-                    let mut f = ctx.world.res_mut::<Frontier>();
-                    f.pending_callsign = None;
-                    f.say(reason, false, time);
-                    f.cue = Some("refused");
-                }
-            },
+                // Fetch the change now rather than at the next tick.
+                f.last_sync = f32::MIN;
+            }
+            Reply::Refused { reason } => {
+                let mut f = ctx.world.res_mut::<Frontier>();
+                f.pending_callsign = None;
+                f.say(reason, false, time);
+                f.cue = Some("refused");
+            }
         }
     }
 

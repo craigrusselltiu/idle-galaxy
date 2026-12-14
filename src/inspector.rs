@@ -205,8 +205,10 @@ pub fn draw(
         let hit = ui::button(ctx, "copy address", Rect::new(rx - 54.0, ry - 3.0, 54.0, 22.0), "Copy", reg, true, a);
         ctx.draw.text(UI, vec2(rx - 64.0, ry), 13.0, fade(if hit.hovered { WHITE } else { DIM }, a), addr.as_str()).align(1.0).font(bold);
         if hit.clicked {
-            ctx.host.set_clipboard(&addr);
-            ctx.world.res_mut::<Frontier>().say(format!("Copied {addr}"), true, ctx.time as f32);
+            let text = crate::platform::share(&addr);
+            ctx.host.set_clipboard(&text);
+            let what = if text == addr { "" } else { "a link to " };
+            ctx.world.res_mut::<Frontier>().say(format!("Copied {what}{addr}"), true, ctx.time as f32);
         }
         ry += 28.0;
     }

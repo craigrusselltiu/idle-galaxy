@@ -1,0 +1,17 @@
+[package]
+name = "cosmos_web"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# The browser build: the game linked into one WebAssembly module with Fowlr's web host.
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+cosmos = { path = ".." }
+fowlr_runtime = { path = "../fowlr/crates/fowlr_runtime", default-features = false }
+wasm-bindgen = "=0.2.130"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = ["HtmlCanvasElement", "console"] }

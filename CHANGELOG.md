@@ -3,6 +3,30 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## v0.2.0 - 2026-12-14
+
+### Added
+
+- A browser build on a static page (GitHub Pages): WebAssembly on Fowlr's web host, WebGPU
+  with a WebGL 2 fallback, Web Audio, a loading cover and an "Enter the galaxy" button.
+- Other pilots without a server: signed logbooks and whereabouts over public Nostr relays,
+  merged so the earliest discovery or claim of a place wins, with news when a claim loses.
+- Links to places: the page's link follows where you are, opening or pasting one flies
+  there, and `C` and Copy put the link on the clipboard.
+- Test tools for the browser build: a local relay, bot pilots and a headless driver
+  (`tools/web`), and `cosmos_core`'s `where` example.
+
+### Changed
+
+- The Frontier runs in the game and saves after each change (localStorage in a browser,
+  `%APPDATA%\Cosmos` on the desktop); pilots are secp256k1 keys.
+- Pilots get distinct colours (large ids no longer round to one hue).
+
+### Removed
+
+- `cosmos-server` and its TCP connection, and the Python test pilots; `COSMOS_SERVER`,
+  `COSMOS_OFFLINE` and `COSMOS_PILOT` (see `COSMOS_DATA`).
+
 ## v0.1.0 - 2026-12-14
 
 ### Added

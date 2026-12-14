@@ -45,7 +45,7 @@ Built, except moons (Planned).
 
 - **Seed.** One 64-bit seed for the galaxy. Every value below is a pure function of the seed
   and an address, using a fixed hash (no platform random source), so it is identical on every
-  machine and in the server.
+  machine and in every copy of the Frontier.
 - **Galaxy.** A barred spiral about 100,000 light years across: a bulge, a bar, four
   logarithmic arms, a thin disc and a halo. A density function gives the star count of any
   cube of space.
@@ -134,7 +134,7 @@ Built.
 | `Esc`, `Backspace` | Clears the selection, else up one scale; closes the help first |
 | `G` | Galaxy view |
 | `H` | Travel home (a planet you hold) |
-| `C` / `V` | Copy address / travel to the address on the clipboard |
+| `C` / `V` | Copy a link to the place (the address on the desktop) / travel to the address or link on the clipboard |
 | `P` | Photo mode |
 | `M` | Sound on or off |
 | `F1` | Help |
@@ -145,14 +145,28 @@ Keys do nothing while a text field has the keyboard.
 
 ## 7. Frontier (online)
 
-Built. A small server holds what players change; the universe itself is never sent,
-because every client generates it from the seed, and the server checks every address
-against the seed.
+Built. There is no server: each game holds its own copy of the Frontier and runs its rules
+(`cosmos_proto::state`), saved after every change (browser localStorage, or
+`%APPDATA%\Cosmos` on the desktop). The universe itself is never sent, because every copy
+generates it from the seed, and every address that arrives is checked against the seed.
 
-- **Pilots.** The first run creates an anonymous pilot: a random token stored at
-  `%APPDATA%\Cosmos\pilot.token` (or `$HOME/Cosmos`), a colour, and a call sign such as
-  `Pilot-7`. Clicking the call sign changes it (3 to 16 letters, digits and hyphens, unique);
-  what the pilot found and holds carries the new name.
+- **Pilots.** The first run makes a pilot: a secp256k1 key kept on that machine, a colour
+  and a call sign such as `Pilot-3B36`. The pilot's id is the first four bytes of the public
+  key. Clicking the call sign changes it (3 to 16 letters, digits and hyphens, not one
+  already seen); what the pilot found and holds carries the new name.
+- **Other pilots (browser).** Pilots meet through public Nostr relays (relay.damus.io,
+  nos.lol, relay.primal.net, nostr.mom; `?relay=` in the page's link replaces them and
+  `?ns=` the namespace, for tests). Every event is signed (BIP-340) and tagged `cosmos-1`:
+  - a logbook (kind 30078, one per pilot, relays keep the newest): the call sign, up to 400
+    discoveries (named ones first, then the newest) with when and the name, and every claim
+    with when and its base. It is published within 3 seconds of a change.
+  - whereabouts (kind 20780, ephemeral): call sign, position and what they are looking at,
+    every 2 seconds while the page is visible. A pilot unheard for 15 seconds is gone.
+- **Merging.** Another pilot's logbook merges into the local copy. Of two discoveries or
+  claims of the same place the earlier wins (a tie goes to the lower id); nothing dated
+  after its logbook was published counts, and bases that could not have been built are
+  ignored. A pilot whose claim loses is told ("Lost Tidewater: Vega claimed it first").
+  Pilots can lie about their own times: the Frontier trusts its players.
 - **Discovery.** The first pilot to come within a light year of a star or planet after
   travelling there is its discoverer and can name it once, from the inspector. Names are
   shown to everyone in place of the catalogue name, which moves to the subtitle. Names are
@@ -169,32 +183,44 @@ against the seed.
   sound plays when a module finishes.
 - **Jump range.** 80 ly plus 50 ly for each Beacon level, measured from any planet you hold.
   It limits claims only; travel is free everywhere.
-- **Presence.** Pilots online appear as lights in their colour, eased between syncs, with a
-  fading trail, their call sign and what they are looking at. Clicking one selects that
-  place. Positions are sent twice a second.
+- **Presence.** Other pilots appear as lights in their colour, eased between updates, with
+  a fading trail, their call sign and what they are looking at. Clicking one selects that
+  place. The Frontier bar says `linking` until a relay answers, then `linked` or how many
+  pilots are online.
 - **The map.** Claimed systems wear a ring in their owner's colour; claimed planets' markers
   take it too.
-- **Offline.** Without the server the whole universe still works; Frontier panels say so,
-  and the game reconnects by itself every few seconds.
-- The server is local by default (`127.0.0.1:7777`; `COSMOS_SERVER` changes it). Hosting it
-  publicly is a separate, explicit step.
+- **Desktop.** The desktop build keeps its Frontier on that machine and meets nobody.
 
-## 8. Project layout
+## 8. The browser build
+
+Built. The game runs on a static page (GitHub Pages) as WebAssembly, on Fowlr's web host:
+WebGPU, or WebGL 2 where a browser has no WebGPU, with Web Audio for sound.
+
+- **Page.** A cover with the title, a loading bar over the module and assets, and an "Enter
+  the galaxy" button; sound starts on that click, as browsers require. The cover lifts once
+  the first frames (which bake the galaxy) are drawn.
+- **Links.** The page's link follows where you are (`.../#11YR-021E-01-4`). Opening a link
+  with an address, or pasting one into the address bar, flies there. `C` and the inspector's
+  Copy put that link on the clipboard; `V` reads an address or link pasted into the page.
+- `tools/web/build.sh` builds the site into `out/site`; `tools/web/deploy.sh` publishes it to
+  the `gh-pages` branch.
+
+## 9. Project layout
 
 | Path | Holds |
 |---|---|
 | `src/` | The game: a Fowlr module, reloaded while it runs |
 | `crates/cosmos_core` | Seeded generation, noise, orbits, addresses; optimised even in development builds |
-| `crates/cosmos_proto` | Messages between the game and the server |
-| `server/` | The Frontier server |
+| `crates/cosmos_proto` | The Frontier's requests, rules and state, with merging |
+| `web/` | The browser build: its entry crate and page |
 | `shaders/` | WGSL sources; `assets/shaders/` holds them assembled |
 | `assets/sounds/` | Synthesised sound |
 | `assets/fonts/` | Inter, the interface type |
 | `tools/sfx` | The sound synthesiser |
 | `tools/capture` | Hidden-desktop runs: screenshots, scripted journeys, frame-rate samples |
-| `tools/frontier` | Test pilots for the server |
+| `tools/web` | Browser build and deploy scripts, a local Nostr relay, bot pilots and a headless driver |
 | `fowlr` | A link to the Fowlr checkout the game builds against; `fowlr.rev` names its revision |
 
-## 9. Not in the game
+## 10. Not in the game
 
-Combat, ship building, trading between players, chat, mobile, a web build, VR.
+Combat, ship building, trading between players, chat, a mobile layout, VR.

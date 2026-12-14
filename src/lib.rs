@@ -9,10 +9,14 @@ mod frontier;
 mod gfx;
 mod hud;
 mod inspector;
-mod net;
+mod link;
+mod nostr;
 mod pick;
+mod platform;
 mod post;
 mod presence;
+#[cfg(target_arch = "wasm32")]
+mod relay;
 #[cfg(debug_assertions)]
 #[doc(hidden)]
 pub mod shaderpp;

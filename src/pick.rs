@@ -35,6 +35,9 @@ pub struct Picks {
     /// The point of the galaxy's disc under the pointer, kly.
     pub disc: Option<[f64; 3]>,
     pub last_click: f32,
+    /// The address last put in the page's link.
+    #[fowlr(skip)]
+    pub shown: Option<String>,
 }
 
 /// Finds what is under the pointer, from the picks the last frame drew.
@@ -167,8 +170,10 @@ pub fn update(ctx: &mut Ctx) {
     let time = now as f32;
     if copy {
         if let Some(addr) = selected.or(Some(focus)).as_ref().and_then(address) {
-            ctx.host.set_clipboard(&addr);
-            ctx.world.res_mut::<Frontier>().say(format!("Copied {addr}"), true, time);
+            let text = crate::platform::share(&addr);
+            ctx.host.set_clipboard(&text);
+            let what = if text == addr { "" } else { "a link to " };
+            ctx.world.res_mut::<Frontier>().say(format!("Copied {what}{addr}"), true, time);
         }
     }
     if paste {
@@ -188,14 +193,31 @@ pub fn update(ctx: &mut Ctx) {
             None => ctx.world.res_mut::<Frontier>().say("No home yet: claim a planet first", false, time),
         }
     }
+    // The page's link: one that names somewhere else (at the start, or pasted into the
+    // address bar) flies there; otherwise it follows where you are.
+    let link = crate::platform::link();
+    let shown = ctx.world.res::<Picks>().shown.clone();
+    if link.is_some() && link != shown {
+        if let Some(to) = link.as_deref().and_then(|l| resolve(&mut ctx.world.res_mut::<Universe>(), l)) {
+            go = Some((to, true));
+        }
+        ctx.world.res_mut::<Picks>().shown = link;
+    } else {
+        let here = address(&focus);
+        if here != shown {
+            crate::platform::show(here.as_deref());
+            ctx.world.res_mut::<Picks>().shown = here;
+        }
+    }
     if let Some((to, arrive)) = go {
         travel(ctx, to, arrive);
     }
 }
 
-/// A pasted address as a place, if it names a star or planet that exists.
+/// A pasted address (or a link ending in one) as a place, if it names a star or planet that
+/// exists.
 fn resolve(uni: &mut Universe, text: &str) -> Option<Focus> {
-    let a = Address::decode(text)?;
+    let a = Address::decode(text.rsplit('#').next()?.trim())?;
     uni.star(a.star)?;
     match a.planet {
         Some(p) => (p < uni.system(a.star)?.planets.len() as u32).then(|| Focus::planet(a.star, p as usize)),

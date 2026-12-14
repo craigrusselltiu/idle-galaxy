@@ -1,14 +1,11 @@
-//! The Frontier: messages between the game and the server, and the rules both sides apply
-//! (costs, build times, production, storage), so the client can show what the server will do.
-//!
-//! The wire format is one JSON object per line over TCP: the client sends `Envelope<Request>`,
-//! the server answers each with `Envelope<Reply>` carrying the same id.
+//! The Frontier: the requests the interface makes, the state that answers them, and the rules
+//! (costs, build times, production, storage) the interface shows ahead of time.
 
 use cosmos_core::star::StarClass;
 use cosmos_core::system::PlanetKind;
 use serde::{Deserialize, Serialize};
 
-pub const DEFAULT_SERVER: &str = "127.0.0.1:7777";
+pub mod state;
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Resource {
@@ -96,6 +93,9 @@ pub struct Owner {
     pub pilot: u32,
     pub callsign: String,
     pub colour: [f32; 3],
+    /// When the claim was made (unix seconds): the earliest claim wins.
+    #[serde(default)]
+    pub since: i64,
 }
 
 /// What the Frontier knows about one star or planet.
@@ -104,6 +104,11 @@ pub struct Place {
     pub addr: String,
     pub name: Option<String>,
     pub discoverer: Option<String>,
+    /// The discoverer's pilot id and when they arrived (unix seconds).
+    #[serde(default)]
+    pub found_by: u32,
+    #[serde(default)]
+    pub found_at: i64,
     pub owner: Option<Owner>,
     pub base: Option<Base>,
     /// Where the place sits in the galaxy (kly), for the map.
@@ -125,8 +130,8 @@ pub struct Presence {
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub enum Request {
-    /// Starts a session. Without a token, makes a new pilot.
-    Hello { token: Option<String>, callsign: Option<String> },
+    /// Starts a session as the pilot holding `token`, making them (as `pilot`) if new.
+    Hello { token: String, callsign: Option<String>, pilot: u32 },
     /// Reports where the pilot is; answered with everything that changed since `since`.
     Sync { pos: [f64; 3], at: Option<String>, since: u64 },
     /// The pilot reached a star or planet: the first visitor discovers it.
