@@ -17,7 +17,7 @@ const server = http.createServer((req, res) => {
   });
 }).listen(0, "127.0.0.1");
 await new Promise((r) => server.on("listening", r));
-const url = `http://127.0.0.1:${server.address().port}/` + (process.env.QUERY || "");
+const url = (process.env.URL || `http://127.0.0.1:${server.address().port}/`) + (process.env.QUERY || "");
 fs.mkdirSync(out, { recursive: true });
 
 const exe = process.env.CHROME || "C:/Users/Russell/AppData/Local/ms-playwright/chromium-1248/chrome-win64/chrome.exe";
