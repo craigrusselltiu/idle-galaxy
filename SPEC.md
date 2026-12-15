@@ -157,9 +157,12 @@ once there are any. There is no tutorial in a cluster started with stars.
 - Four scales, one wheel: galaxy, cluster map, star system, planet. Zooming past the end of
   one scale carries on into the next. Systems are drawn as orreries (planets large and close
   to their star) so a whole system reads at a glance.
-- Planets have their own land, sea, ice and weather: biomes by latitude and moisture, broken
-  cloud that casts shadow, sun glint on water, and town lights on the night side of a
-  settled world.
+- Planets are painted toys: a few flat colours in clean bands (deep sea, shallows, foam,
+  sand, grass, forest, meadow, rock, snow), rounded coasts, round white clouds that cast
+  shadow, one soft shine on the sea, a dusk-blue night side and town lights on a settled
+  world. Deserts are stepped sand and terracotta, frozen worlds blue-cracked ice, lava
+  worlds a chocolate crust split by orange rivers, barren worlds grey with ringed craters,
+  toxic worlds lime blotted with purple, and giants candy-striped with banded rings.
 - A colony is its buildings, each on its own round plot wherever on the globe it was put,
   the garrison mustered round the Barracks and ships circling over the Command. A colony
   with a Shield has a faint bubble over every building; one without has none. Buildings are
@@ -170,10 +173,21 @@ once there are any. There is no tutorial in a cluster started with stars.
   world's own sky fills the view behind the buildings: its colour by day, paler at the
   horizon, red at dusk, and stars at night or where there is no air. The picture's focus
   narrows to a band across the middle (tilt-shift), so the colony looks like a model.
-- Models have working parts (turning dishes, sweeping cranes and guns, spinning drills),
-  glass, and lights that glow, blink and run. Surfaces are textured by what they are made of
-  (painted plate, brushed metal, concrete, living things). What the camera looks at casts
-  real shadows from its sun, and bright lights bloom.
+- A colony looks like a toy village. Each building stands on a turf terrace walled in stone
+  with small lamps in its owner's colour; Command is a round keep under a tiled witch-hat
+  roof, the Mine a timber headframe beside a cottage, the Farm a glass garden with a
+  windmill, the Reactor a copper kiln, the Depot a red barn, the Market stalls round a
+  landing green, the Barracks a lodge with tents and a campfire. Roofs are tiled in the
+  owner's colour. Models have working parts (turning sails, clock hands, winding wheels,
+  sweeping cranes and guns), glass, and lights that glow, blink and run, brighter at dusk.
+  Surfaces are plain colour, like painted toys: nothing is textured, metal has a soft shine,
+  and a tiled roof shows only its courses. What the camera looks at casts real shadows from
+  its sun, and bright lights bloom.
+- A working colony shows it: smoke from chimneys, embers off fires, glints over Mines, Farms
+  and Reactors, and something adrift in the air that suits the world (petals by day and
+  fireflies by night on a Terran world, spray, dust, snow, embers, spores). A building
+  finished, salvage opened, a goal met or a world taken is marked with confetti, hearts and
+  fireworks. Stars twinkle and now and then one falls.
 - Battles are staged where they happen: drop pods, beams, blasts, lightning from Arc Towers,
   falling units and buildings, camera shake.
 - The cluster map marks each system with its holder's colour and its skull or trade mark,
@@ -189,6 +203,12 @@ have more than one), fleets that concern you, and on the map who holds how much.
 world in view, with Trade, Raid, Invade, Colonize or Reinforce as they apply. Bottom: the
 command deck (Build, and Troops and Ships once there is a Barracks and a Shipyard) or the
 fleet planner. Battles of yours show under the bank with Retreat.
+
+Panels are rounded, the colour of cocoa, with a shadow under each and stitching inside the
+larger ones. Buttons are keys that rise under the pointer and sink when pressed. Text is in
+one round face (Fredoka), written in ordinary case. Icons are solid, rounded pictures in
+shades of one colour, each with a shadow under it. Sparkles follow a building being carried
+and loot on its way to the bank, and burst where something is built, queued or collected.
 
 | Input | Action |
 |---|---|

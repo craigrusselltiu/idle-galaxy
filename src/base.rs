@@ -28,7 +28,7 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 /// Ten units of a colony's own measure are this fraction of its planet's radius.
 pub const PAD: f64 = 0.2;
 /// The planet's radius in those units.
-const GLOBE: f32 = (10.0 / PAD) as f32;
+pub const GLOBE: f32 = (10.0 / PAD) as f32;
 /// Seconds a building takes to fall to its ground when it is let go.
 const FALL: f32 = 0.14;
 const SHADOW_SIZE: u32 = 2048;
@@ -477,8 +477,9 @@ pub fn draw(ctx: &mut Ctx, view: &View, sv: &SystemView) {
                 domes.push(cmd);
             }
             if drop.is_some_and(|age| age >= FALL && age - dt < FALL) {
-                // It lands: a ring of dust, a shower of sparks and a thump.
+                // It lands: a ring of dust, a shower of sparks and paper, and a thump.
                 let glint = hud::faction_light(c.owner);
+                fx.confetti(c.id, stands.transform_point3(Vec3::Y * 0.4), stands.transform_vector3(Vec3::Y), 16);
                 fx.ring(c.id, stands.transform_point3(Vec3::Y * 0.08), [1.1, 1.0, 0.85], 0.8, 0.55);
                 fx.sparks(c.id, stands.transform_point3(Vec3::Y * 0.2), [glint[0] * 3.0, glint[1] * 3.0, glint[2] * 3.0], 18, 3.2);
                 for k in 0..12 {
@@ -495,6 +496,30 @@ pub fn draw(ctx: &mut Ctx, view: &View, sv: &SystemView) {
                 let glint = hud::faction_light(c.owner);
                 let out = model.radius * 0.6 * fx.rand();
                 fx.sparks(c.id, stands.transform_point3(edge + round(out, a)), [glint[0] * 3.0, glint[1] * 3.0, glint[2] * 3.0], 2, 1.6);
+            }
+            // Chimneys smoke, fires throw embers, and whatever makes something glints as it
+            // does.
+            if working && on_screen > 55.0 && level > 0 && dim >= 1.0 && battle.is_none() {
+                let up = stands.transform_vector3(Vec3::Y);
+                for &(p, fire) in models::smoke(b as usize) {
+                    let p = stands.transform_point3(Vec3::from(p) * grown);
+                    if fire {
+                        fx.ember(c.id, p, up);
+                    } else if fx.rand() < 0.4 {
+                        fx.smoke(c.id, p, up, 0.11);
+                    }
+                }
+                let glint = match b {
+                    B::Mine => Some([2.6, 1.5, 0.6]),
+                    B::Farm => Some([1.0, 2.4, 0.8]),
+                    B::Reactor => Some([2.8, 2.1, 0.6]),
+                    _ => None,
+                };
+                if let (Some(glint), true) = (glint, fx.rand() < 0.07) {
+                    let a = fx.rand() * TAU;
+                    let p = stands.transform_point3((Vec3::Y * model.hi * 0.7 + round(model.radius * 0.4, a)) * grown);
+                    fx.twinkle(c.id, p, up * 0.7, glint, 0.2, 1.1);
+                }
             }
         }
 
@@ -576,17 +601,30 @@ pub fn draw(ctx: &mut Ctx, view: &View, sv: &SystemView) {
             }
         }
 
-        // Chimneys and diggings give off a little light while they work.
+        // The air of the place, round whatever has been built: petals by day and fireflies
+        // by night on a green world, spray on an ocean, snow, embers, spores, dust.
         if working && battle.is_none() {
-            if c.working(B::Mine) > 0 && fx.rand() < 0.2 {
-                fx.puff(c.id, place(c, B::Mine).transform_point3(vec3(-0.45, 2.2, 0.0)), place(c, B::Mine).transform_vector3(Vec3::Y * 0.5), [0.9, 0.55, 0.2], 0.16, 0.9);
-            }
-            if c.working(B::Reactor) > 0 && fx.rand() < 0.25 {
-                let a = fx.rand() * TAU;
-                fx.sparks(c.id, place(c, B::Reactor).transform_point3(Vec3::Y + round(0.5, a)), [0.4, 1.4, 2.0], 1, 0.8);
-            }
             if c.working(B::Special) > 0 && c.kind == 4 && fx.rand() < 0.5 {
                 fx.sparks(c.id, place(c, B::Special).transform_point3(vec3(-0.5, 2.5, -0.3)), [3.0, 1.0, 0.2], 1, 1.0);
+            }
+            let lit = (frame * DVec3::Y).dot((sv.star_rel - at).normalize()) > 0.05;
+            let built: Vec<B> = BUILDINGS.into_iter().filter(|b| c.level(*b) > 0 && *b != B::Bastion).collect();
+            for _ in 0..3 {
+                let Some(&b) = built.get((fx.rand() * built.len() as f32) as usize) else { break };
+                let stands = place(c, b);
+                let (a, r, h) = (fx.rand() * TAU, 0.4 + 2.8 * fx.rand(), 0.15 + 2.4 * fx.rand());
+                let p = stands.transform_point3(round(r, a) + Vec3::Y * h);
+                let (up, wind) = (stands.transform_vector3(Vec3::Y), stands.transform_vector3(vec3(0.25, 0.0, 0.1)));
+                match (c.kind, lit) {
+                    (0, true) => fx.mote(c.id, p, wind, [2.2, 1.1, 1.5], 0.06, 0.12, crate::fx::PETAL),
+                    (0 | 1, false) => fx.mote(c.id, p, up * 0.05, [1.5, 2.0, 0.5], 0.04, 0.0, crate::fx::DOT),
+                    (1, true) => fx.mote(c.id, p, wind + up * 0.1, [0.9, 1.5, 2.0], 0.035, 0.0, crate::fx::DOT),
+                    (2, _) => fx.mote(c.id, p, wind * 2.0, [1.6, 1.1, 0.5], 0.035, 0.0, crate::fx::DOT),
+                    (3, _) => fx.mote(c.id, p + up, wind, [1.6, 1.8, 2.0], 0.04, 0.5, crate::fx::DOT),
+                    (4, _) => fx.ember(c.id, p - up * (h * 0.8), up),
+                    (5, _) => fx.mote(c.id, p, up * 0.15, [0.9, 2.2, 0.6], 0.045, 0.0, crate::fx::DOT),
+                    _ => fx.twinkle(c.id, p, Vec3::ZERO, [1.2, 1.3, 1.6], 0.12, 1.4),
+                }
             }
         }
 
@@ -843,15 +881,34 @@ fn react(fx: &mut Fx, base: &mut Base, world: &World, c: &Colony, battle: Option
                 fx.ring(at, base.salvage_at, gold, 0.6, 0.5);
                 fx.sparks(at, base.salvage_at, gold, 46, 5.0);
                 fx.puff(at, base.salvage_at, Vec3::Y, [3.0, 2.4, 1.2], 1.4, 0.3);
+                fx.confetti(at, base.salvage_at, Vec3::Y, 24);
+                for _ in 0..3 {
+                    let out = fx.spray() * 1.5 + Vec3::Y * 2.5;
+                    fx.firework(at, base.salvage_at + out, gold, 0.9);
+                }
             }
             Event::Built { at, b, .. } if at == c.id => {
+                // Done: it flashes, and the colony lets off fireworks over it.
                 base.pops.push((at, b, 0.0));
+                let up = place(c, b).transform_vector3(Vec3::Y);
                 fx.ring(at, above(c, b, 0.1), bright, 0.5, 0.6);
                 fx.sparks(at, above(c, b, 1.2), bright, 16, 3.0);
+                fx.confetti(at, above(c, b, 1.6), up, 30);
+                fx.hearts(at, above(c, b, 1.8), up, 3);
+                fx.fireworks(at, above(c, b, 2.4), up, 4);
             }
             Event::Trained { at, u } if at == c.id => {
                 let p = if u.def().ground { above(c, muster(c), 0.0) + Vec3::Y * 0.1 } else { above(c, B::Shipyard, 1.0) };
                 fx.ring(at, p + Vec3::Y * 0.1, bright, 0.25, 0.4);
+                for _ in 0..5 {
+                    let out = fx.spray() * 0.5;
+                    fx.twinkle(at, p + out + Vec3::Y * 0.5, Vec3::Y * 0.5, bright, 0.18, 0.9);
+                }
+            }
+            Event::Goal { .. } | Event::Victory if c.owner == PLAYER && c.level(B::Command) > 0 => {
+                let up = place(c, B::Command).transform_vector3(Vec3::Y);
+                fx.fireworks(c.id, above(c, B::Command, 4.0), up, if matches!(e, Event::Victory) { 14 } else { 6 });
+                fx.confetti(c.id, above(c, B::Command, 3.0), up, 40);
             }
             Event::Landing { at } if at == c.id => {
                 let Some(b) = battle else { continue };
@@ -890,6 +947,7 @@ fn react(fx: &mut Fx, base: &mut Base, world: &World, c: &Colony, battle: Option
                         let p = round(3.0 + 3.5 * fx.rand(), k as f32) + Vec3::Y * (3.0 + 4.0 * fx.rand());
                         fx.blast(at, p, colour, 1.4);
                     }
+                    fx.fireworks(at, Vec3::Y * 3.0, Vec3::Y, 8);
                     fx.ring(at, Vec3::Y * 0.2, [colour[0] * 3.0, colour[1] * 3.0, colour[2] * 3.0], 2.0, 1.2);
                     shake = shake.max(0.5);
                 }
@@ -898,6 +956,7 @@ fn react(fx: &mut Fx, base: &mut Base, world: &World, c: &Colony, battle: Option
                 if world.res::<Sim>().game().fleet(fleet).is_some_and(|f| f.from == c.id) {
                     fx.ring(c.id, above(c, B::Shipyard, 0.3), bright, 0.6, 0.7);
                     fx.sparks(c.id, above(c, B::Shipyard, 1.0), [0.5, 1.6, 2.4], 14, 3.0);
+                    fx.confetti(c.id, above(c, B::Shipyard, 1.2), place(c, B::Shipyard).transform_vector3(Vec3::Y), 18);
                 }
             }
             _ => {}

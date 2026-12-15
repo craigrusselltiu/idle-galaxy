@@ -24,15 +24,10 @@ fn fbm3(mut p: Vec3, octaves: u32, seed: u32) -> f32 {
     sum / norm
 }
 
-fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
-    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
-
 /// The lie of the land at `n` (a direction in the planet's own frame), 0 to 1.
 pub fn height(n: Vec3, seed: u32) -> f32 {
     let warp = fbm3(n * 1.1 + Vec3::splat(7.0), 2, seed.wrapping_add(11)) - 0.5;
-    fbm3(n * 1.9 + Vec3::splat(warp * 1.3), 6, seed)
+    fbm3(n * 1.9 + Vec3::splat(warp * 1.3), 4, seed)
 }
 
 /// What a colony on each kind of world must stand on.
@@ -47,7 +42,7 @@ pub fn bears(kind: u8, seed: u32, sea: f32, n: Vec3) -> bool {
         }
         4 => {
             let crack = 1.0 - (2.0 * fbm3(n * 3.1 + Vec3::splat(3.0), 4, seed.wrapping_add(5)) - 1.0).abs();
-            smoothstep(0.82, 0.93, crack + (0.5 - height(n, seed)) * 0.35) < 0.02
+            crack + (0.5 - height(n, seed)) * 0.35 < 0.87
         }
         6 => vnoise3(n.x * 8.0, n.y * 8.0, n.z * 8.0, seed.wrapping_add(3)) < 0.66,
         _ => true,

@@ -32,49 +32,32 @@ fn mesh(in: MeshInput) -> vec4<f32> {
     let sunlight = fowlr_view.numbers[6].rgb * PLANET_LIGHT;
 
     var s = world(kind, on, seed, k.z, time, octaves);
+    // The world's colours are written as they should look on screen.
+    s.albedo = to_linear(s.albedo);
     // The clouds part for a building carried to its place and for an eye come down under them.
     let clear = clamp(fract(k.x) / 0.9, 0.0, 1.0);
     s.cloud *= 1.0 - clear;
-    // Up close the ground has a finer grain than a world seen whole.
-    let closeup = 1.0 - smoothstep(0.0004, 0.002, length(in.world_position) * cam_pixel_angle() / p0.w);
-    if (closeup > 0.0 && kind < 7u && kind != 5u) {
-        let fine = fbm3(on * 150.0, 3, seed + 53u) + 0.4 * vnoise3(on * 900.0, seed + 57u) - 0.7;
-        s.albedo *= 1.0 + fine * closeup * (0.15 + 0.45 * s.land);
-    }
-
-    // Relief on rocky worlds: bend the normal down the slope of the land.
-    var nrm = on;
-    if (kind < 7u && kind != 5u && octaves >= 3) {
-        let eps = 0.004;
-        let t1 = normalize(cross(on, vec3<f32>(0.0, 1.0, 0.001)));
-        let t2 = cross(on, t1);
-        let h0 = world_height(on, seed, 3);
-        let h1 = world_height(normalize(on + t1 * eps), seed, 3);
-        let h2 = world_height(normalize(on + t2 * eps), seed, 3);
-        let slope = (t1 * (h1 - h0) + t2 * (h2 - h0)) / eps;
-        nrm = normalize(on - slope * 0.16 * s.land);
-    }
-
+    // Lit like a ball in a lamp's light: the light comes softly round toward the dark side,
+    // which is dusk blue, never black.
     let ndl = dot(on, lo);
     let day = smoothstep(-0.06, 0.14, ndl);
-    let diffuse = max(dot(nrm, lo), 0.0) * day;
+    let lit = smoothstep(-0.22, 0.62, ndl);
     var shade = 1.0;
     if (ringed) {
         shade = ring_shadow(on, lo, seed);
     }
     // Clouds throw their shadows on the ground a little way down-sun.
     if (s.cover > 0.0 && octaves >= 4) {
-        shade *= 1.0 - 0.5 * world_cloud(normalize(on + lo * 0.025), seed, time, s.cover) * (1.0 - s.cloud) * (1.0 - clear);
+        shade *= 1.0 - 0.3 * world_cloud(normalize(on + lo * 0.025), seed, time, s.cover) * (1.0 - s.cloud) * (1.0 - clear);
     }
-    let night = vec3<f32>(0.006, 0.009, 0.018);
-    var color = s.albedo * (sunlight * diffuse * shade + night);
-    // The sun on the sea: a hard glint in a wide sheen.
+    let night = vec3<f32>(0.05, 0.06, 0.13);
+    var color = s.albedo * (sunlight * lit * shade + night);
+    // The sun on the sea: one soft round shine.
     let gleam = max(dot(reflect(-lo, on), vo), 0.0);
-    color += sunlight * (pow(gleam, 180.0) * 1.4 + pow(gleam, 14.0) * 0.09) * s.wet * day * shade * (1.0 - s.cloud);
+    color += sunlight * pow(gleam, 30.0) * 0.16 * s.wet * day * shade * (1.0 - s.cloud);
     let wrap = clamp((ndl + 0.15) / 1.15, 0.0, 1.0);
-    // Cloud: lit through at its edges, grey in its depths.
-    let white = mix(vec3<f32>(0.88, 0.9, 0.93), vec3<f32>(0.6, 0.63, 0.68), s.cloud * s.cloud * 0.6);
-    color = mix(color, white * (sunlight * wrap * (0.25 + 0.75 * shade) + night), s.cloud);
+    // Cloud: plain white.
+    color = mix(color, vec3<f32>(0.58, 0.6, 0.64) * (sunlight * mix(lit, 1.0, 0.12 * day) * (0.5 + 0.5 * shade) + night * 1.6), s.cloud);
     color += s.glow;
     // Towns: lights on the night side, gathered where the land is low.
     if (lived && octaves >= 3) {

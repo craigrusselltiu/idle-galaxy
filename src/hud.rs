@@ -66,6 +66,15 @@ struct Flyer {
     age: f32,
 }
 
+/// A sparkle thrown off by something good happening.
+struct Spark {
+    at: Vec2,
+    vel: Vec2,
+    age: f32,
+    life: f32,
+    tone: Color,
+}
+
 struct Tip {
     title: String,
     lines: Vec<(String, Color)>,
@@ -83,7 +92,7 @@ pub struct Hud {
     /// Photo mode (P): no interface at all.
     pub photo: bool,
     /// For captures: a page of models drawn large, or one of them alone, turned so far
-    /// (GALAXY_GALLERY=page,which,turn).
+    /// (GALAXY_GALLERY=page,which,turn). Page 9 is the icons.
     pub gallery: Option<(usize, Option<usize>, Option<f32>)>,
     /// Seconds left to press New Game again and mean it.
     pub confirm: f32,
@@ -111,6 +120,8 @@ pub struct Hud {
     toasts: Vec<Toast>,
     #[fowlr(skip)]
     flyers: Vec<Flyer>,
+    #[fowlr(skip)]
+    sparks: Vec<Spark>,
     #[fowlr(skip)]
     thumbs: Vec<Thumb>,
     #[fowlr(skip)]
@@ -190,6 +201,24 @@ impl Cx<'_> {
             }
         }
         self.cues.push("collect");
+    }
+
+    /// Sparkles thrown out from `at`.
+    fn burst(&mut self, at: Vec2, tone: Color, count: usize) {
+        for k in 0..count.min(400usize.saturating_sub(self.hud.sparks.len())) {
+            let f = k as f32;
+            let a = f * 2.399 + self.time * 9.0;
+            let vel = vec2(a.cos(), a.sin()) * (60.0 + 170.0 * (f * 0.618).fract());
+            self.hud.sparks.push(Spark { at, vel, age: 0.0, life: 0.45 + 0.45 * (f * 0.381).fract(), tone });
+        }
+    }
+
+    /// Sparkles left behind by something on the move, thirty a second.
+    fn trail(&mut self, at: Vec2, tone: Color, dt: f32) {
+        if (self.time * 30.0) as u32 != ((self.time - dt) * 30.0) as u32 && self.hud.sparks.len() < 400 {
+            let a = self.time * 37.0;
+            self.hud.sparks.push(Spark { at: at + vec2(a.cos(), a.sin()) * 10.0, vel: vec2((a * 1.7).sin() * 30.0, -20.0), age: 0.0, life: 0.5, tone });
+        }
     }
 
     fn tip(&mut self, title: &str, line: &str, tone: Color, at: Vec2) {
@@ -357,7 +386,10 @@ pub fn draw(ctx: &mut Ctx) {
         if ctx.input.mouse_released(Mouse::Left) && !over_deck {
             keep = false;
             match spot {
-                Some((spot, Ok(()))) => cx.orders.push(Order::Build { at, b, spot: Some(spot) }),
+                Some((spot, Ok(()))) => {
+                    cx.orders.push(Order::Build { at, b, spot: Some(spot) });
+                    cx.burst(cursor, GOLD, 16);
+                }
                 Some((_, Err(e))) => {
                     cx.toast(icons::WARN, WARN, why(e));
                     cx.cues.push("refused");
@@ -367,6 +399,7 @@ pub fn draw(ctx: &mut Ctx) {
             }
         }
         if keep {
+            cx.trail(cursor, GOLD, dt);
             match spot {
                 Some((_, Err(e))) => cx.tip("Not here", &why(e), BAD, cursor - vec2(0.0, 56.0)),
                 Some(_) => {}
@@ -400,6 +433,7 @@ pub fn draw(ctx: &mut Ctx) {
         }
         banners(ctx, &mut cx);
         notices(ctx, &mut cx, dt);
+        sparks(ctx, &mut cx, dt);
         tip(ctx, &mut cx);
         coach(ctx, &mut cx);
         away(ctx, &mut cx);
@@ -409,6 +443,14 @@ pub fn draw(ctx: &mut Ctx) {
     }
     if let Some((page, only, turn)) = cx.hud.gallery {
         gallery(&mut cx, page, only, turn);
+        // Page 9: every icon, large and at the sizes it is used at.
+        for i in (0..27u32).filter(|_| page == 9) {
+            let at = vec2(l + 240.0 + (i % 9) as f32 * 180.0, 200.0 + (i / 9) as f32 * 290.0);
+            ui::plate(ctx, BACK, Rect::new(at.x - 78.0, at.y - 78.0, 156.0, 236.0), 10.0, PLATE, LINE);
+            ui::icon(ctx, UI, at, 124.0, i, [ACCENT, GOLD, GOOD, TEXT, WARN, BAD][i as usize % 6]);
+            ui::icon(ctx, UI, at + vec2(-34.0, 116.0), 24.0, i, TEXT);
+            ui::icon(ctx, UI, at + vec2(32.0, 116.0), 16.0, i, DIM);
+        }
     }
     let Cx { orders, go, cues, .. } = cx;
     let thumbs = std::mem::take(&mut hud.thumbs);
@@ -572,16 +614,16 @@ fn labels(ctx: &mut Ctx, cx: &mut Cx, world: &World, to_ui: &impl Fn(Vec2) -> Ve
         let hovered = picks.hover == Some(p.focus);
         let info = &game.map.systems[sys];
         if p.focus.kind == STAR && cx.focus.kind <= POINT {
-            // The cluster map: a diamond in the colour of whoever holds the system.
+            // The cluster map: a stud in the colour of whoever holds the system.
             cx.mark(Want::System(sys), Rect::new(at.x - 16.0, at.y - 16.0, 32.0, 32.0));
             let owner = holder(sys);
             let tone = owner.map_or(FAINT, faction_color);
             if game.battles.iter().any(|b| b.at.sys as usize == sys) {
                 ui::arc(ctx, UI, at, 15.0 + 4.0 * pulse, 1.5, BAD.alpha(1.0 - pulse * 0.6), 1.0);
             }
-            ui::diamond(ctx, UI, at, if hovered { 10.0 } else { 8.0 }, tone.alpha(if owner.is_some() { 0.85 } else { 0.25 }), if hovered { Color::WHITE } else { tone });
+            ui::stud(ctx, UI, at, if hovered { 11.0 } else { 9.0 }, tone.alpha(if owner.is_some() { 0.85 } else { 0.25 }), if hovered { Color::WHITE } else { tone });
             let ink = if hovered { Color::WHITE } else if owner == Some(PLAYER) { ACCENT } else { DIM };
-            let name = info.name.to_uppercase();
+            let name = info.name.clone();
             let room = Rect::new(at.x - 12.0, at.y - 11.0, ui::width(ctx, UI, 15.0, true, &name) + 34.0, 22.0);
             if !written.iter().any(|w| w.x < room.x + room.w && room.x < w.x + w.w && w.y < room.y + room.h && room.y < w.y + w.h) {
                 ui::label(ctx, UI, at.x + 16.0, at.y, 15.0, ink, true, 0.0, &name);
@@ -607,7 +649,7 @@ fn labels(ctx: &mut Ctx, cx: &mut Cx, world: &World, to_ui: &impl Fn(Vec2) -> Ve
             }
             let y = at.y + p.radius + 16.0;
             let ink = if hovered { Color::WHITE } else { owner.map_or(DIM, faction_color) };
-            let name = game.map.planet_name(id).to_uppercase();
+            let name = game.map.planet_name(id).to_string();
             ui::label(ctx, UI, at.x, y, 14.0, ink, true, 0.5, &name);
             if let Some((glyph, colour)) = owner.and_then(|o| stance(game, o)) {
                 let wide = ui::width(ctx, UI, 14.0, true, &name);
@@ -635,13 +677,13 @@ fn corner(ctx: &mut Ctx, cx: &mut Cx) {
     let sys = game.map.find(cx.focus.star_id()).filter(|_| cx.focus.kind >= STAR);
     let mut crumbs: Vec<(String, Focus)> = Vec::new();
     if cx.focus.kind == GALAXY {
-        crumbs.push(("GALAXY".into(), Focus::galaxy()));
+        crumbs.push(("Galaxy".into(), Focus::galaxy()));
     }
-    crumbs.push(("CLUSTER".into(), cx.cluster));
+    crumbs.push(("Cluster".into(), cx.cluster));
     if let Some(s) = sys {
-        crumbs.push((game.map.systems[s].name.to_uppercase(), Focus::star(cx.focus.star_id())));
+        crumbs.push((game.map.systems[s].name.clone(), Focus::star(cx.focus.star_id())));
         if let Some(p) = cx.here {
-            crumbs.push((game.map.planet_name(p).to_uppercase(), cx.focus));
+            crumbs.push((game.map.planet_name(p).to_string(), cx.focus));
         }
     }
     let mut at = x;
@@ -673,7 +715,7 @@ fn corner(ctx: &mut Ctx, cx: &mut Cx) {
             ui::dot(ctx, UI, rect.center(), if planet.kind >= GAS_GIANT { 11.0 } else { 8.0 }, kind_color(planet.kind));
             match owner.and_then(|o| stance(game, o)) {
                 Some((glyph, colour)) => ui::icon(ctx, UI, vec2(rect.x + 28.0, rect.y + 8.0), 12.0, glyph, colour),
-                None if owner.is_some() => ui::diamond(ctx, UI, vec2(rect.x + 29.0, rect.y + 7.0), 4.0, ACCENT, ACCENT),
+                None if owner.is_some() => ui::stud(ctx, UI, vec2(rect.x + 29.0, rect.y + 7.0), 5.0, ACCENT, ACCENT),
                 None => {}
             }
             if h.hovered {
@@ -692,15 +734,15 @@ fn corner(ctx: &mut Ctx, cx: &mut Cx) {
     let rect = Rect::new(x, y, 300.0, if taught { 70.0 } else { 46.0 });
     ui::plate(ctx, BACK, rect, 10.0, PLATE, if taught { ACCENT.alpha(0.5) } else { LINE });
     ui::block(ctx, UI, rect);
-    ui::icon(ctx, UI, vec2(x + 22.0, y + 22.0), 18.0, icons::STAR, ACCENT);
+    ui::icon(ctx, UI, vec2(x + 22.0, y + 20.0), 20.0, icons::STAR, GOLD);
     if game.goal < GOALS.len() {
         let goal = &GOALS[game.goal];
         let have = game.goal_progress(game.goal).min(goal.need);
-        ui::label(ctx, UI, x + 42.0, y + 22.0, 18.0, TEXT, true, 0.0, goal.text);
+        ui::label(ctx, UI, x + 42.0, y + 20.0, 18.0, TEXT, true, 0.0, goal.text);
         if goal.need > 1 {
-            ui::label(ctx, UI, x + 286.0, y + 22.0, 15.0, DIM, true, 1.0, &format!("{have}/{}", goal.need));
+            ui::label(ctx, UI, x + 284.0, y + 20.0, 15.0, DIM, true, 1.0, &format!("{have}/{}", goal.need));
         }
-        ui::bar(ctx, UI, Rect::new(x + 12.0, y + 40.0, 276.0, 2.0), have as f32 / goal.need as f32, LINE, ACCENT);
+        ui::bar(ctx, UI, Rect::new(x + 14.0, y + 36.0, 272.0, 5.0), have as f32 / goal.need as f32, LINE, ACCENT);
     } else {
         ui::label(ctx, UI, x + 42.0, y + 22.0, 18.0, TEXT, true, 0.0, "The cluster is yours");
     }
@@ -709,7 +751,7 @@ fn corner(ctx: &mut Ctx, cx: &mut Cx) {
         ui::label(ctx, UI, x + 42.0, y + 55.0, 16.0, ACCENT, false, 0.0, cx.hint);
         let skip = Rect::new(x + 246.0, y + 44.0, 46.0, 22.0);
         let h = ui::hit(ctx, UI, "skip", skip);
-        ui::label(ctx, UI, x + 288.0, y + 55.0, 13.0, if h.hovered { TEXT } else { FAINT }, true, 1.0, "SKIP");
+        ui::label(ctx, UI, x + 288.0, y + 55.0, 13.0, if h.hovered { TEXT } else { FAINT }, true, 1.0, "Skip");
         if h.clicked {
             cx.orders.push(Order::SkipTutorial);
         }
@@ -760,12 +802,12 @@ fn bank(ctx: &mut Ctx, cx: &mut Cx, dt: f32) {
         cx.hud.pulse[r] = pulse;
         let x = rect.x + 12.0 + r as f32 * BANK_W;
         if pulse > 0.0 {
-            ui::fill(ctx, BACK, Rect::new(x + 2.0, rect.y + 4.0, BANK_W - 8.0, 36.0), ui::RES[r].alpha(pulse * 0.25));
+            ui::fill(ctx, BACK, Rect::new(x + 2.0, rect.y + 5.0, BANK_W - 8.0, 30.0), ui::RES[r].alpha(pulse * 0.3));
         }
         let full = (have / cap) as f32;
-        ui::icon(ctx, UI, vec2(x + 22.0, rect.y + 23.0), 22.0 + pulse * 7.0, ui::RES_ICON[r], ui::RES[r]);
-        ui::label(ctx, UI, x + 42.0, rect.y + 23.0, 24.0, if full > 0.985 { WARN } else { TEXT }, true, 0.0, &ui::num(shown));
-        ui::bar(ctx, UI, Rect::new(x + 8.0, rect.y + 42.0, BANK_W - 20.0, 2.0), full, LINE, if full > 0.985 { WARN } else { ui::RES[r].alpha(0.75) });
+        ui::icon(ctx, UI, vec2(x + 22.0, rect.y + 21.0), 23.0 + pulse * 9.0, ui::RES_ICON[r], ui::RES[r]);
+        ui::label(ctx, UI, x + 42.0, rect.y + 21.0, 24.0, if full > 0.985 { WARN } else { TEXT }, true, 0.0, &ui::num(shown));
+        ui::bar(ctx, UI, Rect::new(x + 8.0, rect.y + 37.0, BANK_W - 20.0, 5.0), full, LINE, if full > 0.985 { WARN } else { ui::RES[r] });
         if ui::hit(ctx, UI, ("res", r), Rect::new(x, rect.y, BANK_W - 4.0, rect.h)).hovered {
             let line = if have > cap { "Over the top. Nothing more is made until it is spent".to_string() } else if full > 0.985 { "Full. Build a Depot to hold more".to_string() } else { format!("+{:.1} a second", income[r]) };
             cx.tip(RES_NAMES[r], &line, DIM, vec2(x + BANK_W * 0.5, rect.y + 150.0));
@@ -880,7 +922,7 @@ fn rail(ctx: &mut Ctx, cx: &mut Cx) {
                 cx.cues.push("back");
             }
         } else {
-            let eta = if f.fighting { "IN BATTLE".to_string() } else { ui::clock(f.left) };
+            let eta = if f.fighting { "In battle".to_string() } else { ui::clock(f.left) };
             ui::label(ctx, UI, x + 216.0, y + 16.0, 14.0, if hostile { BAD } else { DIM }, true, 1.0, &eta);
             if h.clicked {
                 cx.go = Some(cx.planet_focus(f.to));
@@ -912,15 +954,15 @@ fn inspector(ctx: &mut Ctx, cx: &mut Cx) {
     ui::block(ctx, UI, rect);
     ui::label(ctx, UI, x + 20.0, y + 30.0, 28.0, TEXT, true, 0.0, game.map.planet_name(id));
     ui::dot(ctx, UI, vec2(x + 27.0, y + 58.0), 6.0, kind_color(kind));
-    ui::label(ctx, UI, x + 40.0, y + 58.0, 14.0, DIM, true, 0.0, &KIND_NAMES[kind as usize].to_uppercase());
-    let who = owner.map_or("UNCLAIMED".to_string(), |o| FACTIONS[o as usize].name.to_uppercase());
+    ui::label(ctx, UI, x + 40.0, y + 58.0, 15.0, DIM, true, 0.0, KIND_NAMES[kind as usize]);
+    let who = owner.map_or("Unclaimed", |o| FACTIONS[o as usize].name);
     let mark = owner.and_then(|o| stance(game, o));
-    ui::label(ctx, UI, x + w - 20.0, y + 58.0, 14.0, mark.map_or(if owner.is_some() { ACCENT } else { FAINT }, |m| m.1), true, 1.0, &who);
+    ui::label(ctx, UI, x + w - 20.0, y + 58.0, 15.0, mark.map_or(if owner.is_some() { ACCENT } else { FAINT }, |m| m.1), true, 1.0, who);
     if let Some((glyph, colour)) = mark {
-        let wide = ui::width(ctx, UI, 14.0, true, &who);
+        let wide = ui::width(ctx, UI, 15.0, true, who);
         ui::icon(ctx, UI, vec2(x + w - 34.0 - wide, y + 58.0), 17.0, glyph, colour);
     }
-    ui::fill(ctx, UI, Rect::new(x + 20.0, y + 74.0, w - 40.0, 1.0), LINE);
+    ui::fill(ctx, UI, Rect::new(x + 20.0, y + 74.0, w - 40.0, 2.0), LINE);
     let can_stage = cx.staging(id).is_some();
     let mut open = None;
     match colony {
@@ -937,10 +979,10 @@ fn inspector(ctx: &mut Ctx, cx: &mut Cx) {
             }
             if c.shield_max() > 0.0 {
                 ui::icon(ctx, UI, vec2(x + 214.0, y + 96.0), 17.0, icons::SHIELD, DIM);
-                ui::bar(ctx, UI, Rect::new(x + 228.0, y + 94.0, 32.0, 4.0), (c.shield / c.shield_max()) as f32, LINE, faction_color(c.owner));
+                ui::bar(ctx, UI, Rect::new(x + 226.0, y + 93.0, 36.0, 6.0), (c.shield / c.shield_max()) as f32, LINE, faction_color(c.owner));
             }
             if c.owner == PLAYER {
-                if several && ui::button(ctx, UI, "reinforce", Rect::new(x + 20.0, y + 116.0, w - 40.0, 34.0), "REINFORCE", ACCENT, can_stage).clicked {
+                if several && ui::button(ctx, UI, "reinforce", Rect::new(x + 20.0, y + 116.0, w - 40.0, 34.0), "Reinforce", ACCENT, can_stage).clicked {
                     open = Some(Mission::Reinforce);
                 }
             } else {
@@ -952,7 +994,7 @@ fn inspector(ctx: &mut Ctx, cx: &mut Cx) {
                 }
                 let mut row = Rect::new(x + 20.0, y + 148.0, w - 40.0, 34.0);
                 if friendly {
-                    let h = ui::button(ctx, UI, "trade", row, "TRADE", GOOD, can_stage);
+                    let h = ui::button(ctx, UI, "trade", row, "Trade", GOOD, can_stage);
                     cx.mark(Want::Button("trade"), row);
                     if h.clicked {
                         open = Some(Mission::Trade);
@@ -964,8 +1006,8 @@ fn inspector(ctx: &mut Ctx, cx: &mut Cx) {
                 }
                 let half = (row.w - 8.0) * 0.5;
                 let (left, right) = (Rect::new(row.x, row.y, half, row.h), Rect::new(row.x + half + 8.0, row.y, half, row.h));
-                let raid = ui::button(ctx, UI, "raid", left, "RAID", WARN, can_stage);
-                let invade = ui::button(ctx, UI, "invade", right, "INVADE", BAD, can_stage);
+                let raid = ui::button(ctx, UI, "raid", left, "Raid", WARN, can_stage);
+                let invade = ui::button(ctx, UI, "invade", right, "Invade", BAD, can_stage);
                 cx.mark(Want::Button("raid"), left);
                 if raid.clicked {
                     open = Some(Mission::Raid);
@@ -995,7 +1037,7 @@ fn inspector(ctx: &mut Ctx, cx: &mut Cx) {
             ui::label(ctx, UI, x + 42.0, y + 120.0, 16.0, DIM, false, 0.0, SPECIALS[kind as usize].name);
             let seeder = game.mine().find(|c| c.force[U::Seeder as usize] > 0).map(|c| c.id);
             let row = Rect::new(x + 20.0, y + 134.0, w - 40.0, 34.0);
-            let h = ui::button(ctx, UI, "colonize", row, "COLONIZE", ACCENT, seeder.is_some());
+            let h = ui::button(ctx, UI, "colonize", row, "Colonize", ACCENT, seeder.is_some());
             if let (true, Some(source)) = (h.clicked, seeder.and_then(|from| game.colony(from))) {
                 cx.hud.plan = Some(Plan { to: id, from: source.id, force: suggest(source, Mission::Colonize), mission: Mission::Colonize });
                 cx.cues.push("select");
@@ -1021,7 +1063,7 @@ fn deck(ctx: &mut Ctx, cx: &mut Cx) {
     let game = cx.game;
     let base = cx.base;
     let Some(c) = cx.here.and_then(|id| game.colony(id)).filter(|c| c.owner == PLAYER) else { return };
-    let tabs = [("BUILD", icons::BUILD, true), ("TROOPS", icons::TROOPS, c.level(B::Barracks) > 0), ("SHIPS", icons::SHIPS, c.level(B::Shipyard) > 0)];
+    let tabs = [("Build", icons::BUILD, true), ("Troops", icons::TROOPS, c.level(B::Barracks) > 0), ("Ships", icons::SHIPS, c.level(B::Shipyard) > 0)];
     let tab = Some(cx.hud.tab.min(2) as usize).filter(|t| tabs[*t].2).unwrap_or(0);
     let units: Vec<U> = UNITS.into_iter().filter(|u| u.def().ground == (tab == 1) && c.fields(*u)).collect();
     let builds: Vec<B> = BUILDINGS.into_iter().filter(|b| c.offers(*b)).collect();
@@ -1045,9 +1087,9 @@ fn deck(ctx: &mut Ctx, cx: &mut Cx) {
         let h = ui::hit(ctx, UI, ("tab", i), t);
         cx.mark(Want::Tab(i as u8), t);
         let on = tab == i;
-        ui::plate(ctx, BACK, t, 6.0, if on { RAISED } else if h.hovered { LIT } else { PLATE }, if on { ACCENT.alpha(0.7) } else { LINE });
+        ui::plate(ctx, BACK, t, 7.0, if on { ACCENT } else if h.hovered { LIT } else { PLATE }, if on { Color::WHITE.alpha(0.4) } else { LINE });
         ui::block(ctx, UI, t);
-        let ink = if on { ACCENT } else if h.hovered { TEXT } else { DIM };
+        let ink = if on { ui::INK } else if h.hovered { TEXT } else { DIM };
         ui::icon(ctx, UI, vec2(t.x + 20.0, t.y + 15.0), 15.0, glyph, ink);
         ui::label(ctx, UI, t.x + 36.0, t.y + 15.0, 16.0, ink, true, 0.0, name);
         if h.clicked && !on {
@@ -1062,11 +1104,11 @@ fn deck(ctx: &mut Ctx, cx: &mut Cx) {
         if let Some(first) = q.first() {
             let (qx, qy) = (rect.x + rect.w - 200.0, rect.y - 34.0);
             ui::plate(ctx, BACK, Rect::new(qx, qy, 200.0, 30.0), 6.0, PLATE, LINE);
-            ui::label(ctx, UI, qx + 12.0, qy + 13.0, 15.0, TEXT, false, 0.0, first.def().name);
+            ui::label(ctx, UI, qx + 12.0, qy + 11.0, 15.0, TEXT, false, 0.0, first.def().name);
             if q.len() > 1 {
-                ui::label(ctx, UI, qx + 188.0, qy + 13.0, 14.0, DIM, true, 1.0, &format!("+{}", q.len() - 1));
+                ui::label(ctx, UI, qx + 188.0, qy + 11.0, 14.0, DIM, true, 1.0, &format!("+{}", q.len() - 1));
             }
-            ui::bar(ctx, UI, Rect::new(qx + 10.0, qy + 25.0, 180.0, 2.0), (c.progress[tab - 1] / first.def().secs) as f32, LINE, ACCENT);
+            ui::bar(ctx, UI, Rect::new(qx + 10.0, qy + 22.0, 180.0, 4.0), (c.progress[tab - 1] / first.def().secs) as f32, LINE, ACCENT);
         }
     }
 
@@ -1074,7 +1116,8 @@ fn deck(ctx: &mut Ctx, cx: &mut Cx) {
     for i in 0..count {
         let tile = Rect::new(960.0 - (count as f32 * (tw + 6.0) - 6.0) * 0.5 + i as f32 * (tw + 6.0), rect.y + 12.0, tw, th);
         let h = ui::hit(ctx, UI, ("tile", tab, i), tile);
-        let art = Rect::new(tile.x + 6.0, tile.y + 4.0, tw - 12.0, 64.0);
+        let tile = Rect::new(tile.x, tile.y - if h.held { 0.0 } else if h.hovered { 5.0 } else { 0.0 }, tw, th);
+        let art = Rect::new(tile.x + 6.0, tile.y + 5.0, tw - 12.0, 58.0);
         let middle = tile.x + tw * 0.5;
         let turn = if h.hovered { cx.time * 0.8 } else { 0.0 };
         let refusal = if tab == 0 {
@@ -1089,18 +1132,18 @@ fn deck(ctx: &mut Ctx, cx: &mut Cx) {
             if !in_hand {
                 cx.hud.thumbs.push(Thumb { model: base.building(b, c.kind), rect: art, owner: PLAYER, dim: if level == 0 && work.is_none() { 0.55 } else { 1.0 }, turn: 0.6 + turn });
             }
-            ui::label(ctx, UI, middle, tile.y + 78.0, 14.0, if afford { TEXT } else { DIM }, true, 0.5, &b.name(c.kind).to_uppercase());
+            ui::label(ctx, UI, middle, tile.y + 76.0, 14.0, if afford { TEXT } else { DIM }, true, 0.5, b.name(c.kind));
             match work {
                 Some(w) => {
-                    ui::label(ctx, UI, middle, tile.y + 94.0, 13.0, ACCENT, true, 0.5, &ui::clock(w.left));
-                    ui::bar(ctx, UI, Rect::new(tile.x + 8.0, tile.y + th - 5.0, tw - 16.0, 2.0), 1.0 - (w.left / w.total) as f32, LINE, ACCENT);
+                    ui::label(ctx, UI, middle, tile.y + 92.0, 13.0, ACCENT, true, 0.5, &ui::clock(w.left));
+                    ui::bar(ctx, UI, Rect::new(tile.x + 8.0, tile.y + th - 9.0, tw - 16.0, 5.0), 1.0 - (w.left / w.total) as f32, LINE, ACCENT);
                 }
                 None => {
                     // One pip a level, up to what Command allows here now.
                     let cap = c.cap(b).max(level) as usize;
-                    let x0 = middle - cap as f32 * 4.0 + 1.0;
+                    let x0 = middle - cap as f32 * 4.5 + 1.5;
                     for k in 0..cap {
-                        ui::fill(ctx, UI, Rect::new(x0 + k as f32 * 8.0, tile.y + 92.0, 6.0, 4.0), if k < level as usize { ACCENT } else { LINE });
+                        ui::fill(ctx, UI, Rect::new(x0 + k as f32 * 9.0, tile.y + 91.0, 6.0, 6.0), if k < level as usize { ACCENT } else { LINE });
                     }
                 }
             }
@@ -1135,7 +1178,7 @@ fn deck(ctx: &mut Ctx, cx: &mut Cx) {
             let queued = c.queue[tab - 1].iter().filter(|x| **x == u).count();
             ui::plate(ctx, BACK, tile, 8.0, if h.hovered { LIT } else { RAISED }, if queued > 0 { ACCENT.alpha(0.7) } else if h.hovered { ACCENT.alpha(0.6) } else { LINE });
             cx.hud.thumbs.push(Thumb { model: base.unit(u), rect: art, owner: PLAYER, dim: 1.0, turn: 0.7 + turn });
-            ui::label(ctx, UI, middle, tile.y + 78.0, 14.0, TEXT, true, 0.5, &d.name.to_uppercase());
+            ui::label(ctx, UI, middle, tile.y + 76.0, 14.0, TEXT, true, 0.5, d.name);
             let have = c.force[u as usize];
             ui::label(ctx, UI, middle, tile.y + 95.0, 15.0, if have > 0 { TEXT } else { FAINT }, true, 0.5, &format!("{have}"));
             if queued > 0 {
@@ -1159,7 +1202,10 @@ fn deck(ctx: &mut Ctx, cx: &mut Cx) {
         };
         if h.clicked {
             match refusal {
-                None => cx.cues.push("build"),
+                None => {
+                    cx.cues.push("build");
+                    cx.burst(vec2(middle, tile.y + 36.0), ACCENT, 9);
+                }
                 Some(why) => {
                     cx.toast(icons::WARN, WARN, why.to_string());
                     cx.cues.push("refused");
@@ -1176,11 +1222,11 @@ fn planner(ctx: &mut Ctx, cx: &mut Cx) {
     let Some(Plan { to, mut from, mut force, mission }) = cx.hud.plan.take() else { return };
     let Some(mut source) = game.colony(from).filter(|c| c.owner == PLAYER) else { return };
     let (title, tone) = match mission {
-        Mission::Raid => ("RAID", WARN),
-        Mission::Invade => ("INVADE", BAD),
-        Mission::Colonize => ("COLONIZE", ACCENT),
-        Mission::Trade => ("TRADE WITH", GOOD),
-        _ => ("REINFORCE", ACCENT),
+        Mission::Raid => ("Raid", WARN),
+        Mission::Invade => ("Invade", BAD),
+        Mission::Colonize => ("Colonize", ACCENT),
+        Mission::Trade => ("Trade with", GOOD),
+        _ => ("Reinforce", ACCENT),
     };
     // Troops stay home from a trade run or a colony ship.
     let goes = |u: &U, c: &Colony| c.force[*u as usize] > 0 && (!u.def().ground || !matches!(mission, Mission::Trade | Mission::Colonize));
@@ -1191,13 +1237,13 @@ fn planner(ctx: &mut Ctx, cx: &mut Cx) {
     let rect = Rect::new(960.0 - w * 0.5, 1080.0 - 22.0 - th - 62.0, w, th + 62.0);
     ui::plate(ctx, BACK, rect, 14.0, PLATE, tone.alpha(0.4));
     ui::block(ctx, UI, rect);
-    ui::label(ctx, UI, rect.x + 20.0, rect.y + 24.0, 20.0, tone, true, 0.0, &format!("{title} {}", game.map.planet_name(to).to_uppercase()));
+    ui::label(ctx, UI, rect.x + 20.0, rect.y + 24.0, 20.0, tone, true, 0.0, &format!("{title} {}", game.map.planet_name(to)));
 
     // Which of your worlds the fleet leaves from, when there is a choice.
     let stages: Vec<Pid> = game.mine().filter(|c| c.id != to && force_count(&c.force, false) > 0).map(|c| c.id).collect();
     if stages.len() > 1 {
         let pick = Rect::new(rect.x + rect.w - 50.0 - 190.0, rect.y + 10.0, 190.0, 28.0);
-        ui::label(ctx, UI, pick.x - 10.0, rect.y + 24.0, 13.0, FAINT, true, 1.0, "FROM");
+        ui::label(ctx, UI, pick.x - 10.0, rect.y + 24.0, 13.0, FAINT, true, 1.0, "From");
         if ui::button(ctx, UI, "from", pick, game.map.planet_name(from), ACCENT, true).clicked {
             from = stages[stages.iter().position(|p| *p == from).map_or(0, |i| (i + 1) % stages.len())];
             source = game.colony(from).unwrap();
@@ -1218,7 +1264,7 @@ fn planner(ctx: &mut Ctx, cx: &mut Cx) {
         *n = (*n).min(have);
         ui::plate(ctx, BACK, tile, 8.0, RAISED, if *n > 0 { ACCENT.alpha(0.6) } else { LINE });
         cx.hud.thumbs.push(Thumb { model: base.unit(u), rect: Rect::new(tile.x + 6.0, tile.y + 2.0, tw - 12.0, 54.0), owner: PLAYER, dim: if *n > 0 { 1.0 } else { 0.4 }, turn: 0.7 });
-        ui::label(ctx, UI, tile.x + tw * 0.5, tile.y + 66.0, 13.0, TEXT, true, 0.5, &u.def().name.to_uppercase());
+        ui::label(ctx, UI, tile.x + tw * 0.5, tile.y + 66.0, 13.0, TEXT, true, 0.5, u.def().name);
         ui::label(ctx, UI, tile.x + tw * 0.5, tile.y + 83.0, 15.0, if *n > 0 { ACCENT } else { DIM }, true, 0.5, &format!("{n} / {have}"));
         let half = (tw - 16.0) * 0.5;
         if ui::icon_button(ctx, UI, ("less", i), Rect::new(tile.x + 6.0, tile.y + 96.0, half, 22.0), icons::MINUS, DIM).clicked {
@@ -1230,7 +1276,7 @@ fn planner(ctx: &mut Ctx, cx: &mut Cx) {
     }
 
     let sx = rect.x + rect.w - side;
-    ui::fill(ctx, UI, Rect::new(sx - 12.0, rect.y + 52.0, 1.0, th - 8.0), LINE);
+    ui::fill(ctx, UI, Rect::new(sx - 12.0, rect.y + 52.0, 2.0, th - 8.0), LINE);
     let mut row = rect.y + 62.0;
     if mission == Mission::Trade {
         // What each run brings home.
@@ -1246,7 +1292,7 @@ fn planner(ctx: &mut Ctx, cx: &mut Cx) {
         for (glyph, ours, theirs) in [(icons::SHIPS, side_power(&force, false), t.orbit_power()), (icons::TROOPS, side_power(&force, true), t.ground_power())] {
             ui::icon(ctx, UI, vec2(sx + 8.0, row), 15.0, glyph, DIM);
             let share = if ours + theirs > 0.0 { (ours / (ours + theirs)) as f32 } else { 0.5 };
-            ui::bar(ctx, UI, Rect::new(sx + 26.0, row - 3.0, side - 46.0, 6.0), share, BAD.alpha(0.8), ACCENT);
+            ui::bar(ctx, UI, Rect::new(sx + 26.0, row - 4.0, side - 46.0, 8.0), share, BAD.alpha(0.8), ACCENT);
             row += 20.0;
         }
     }
@@ -1259,7 +1305,7 @@ fn planner(ctx: &mut Ctx, cx: &mut Cx) {
     ui::label(ctx, UI, sx + 122.0, row + 4.0, 15.0, TEXT, true, 0.0, &ui::clock(game.travel_secs(from, to, &force)));
     let can = game.can_launch(from, to, &force, mission);
     let go = Rect::new(sx, rect.y + rect.h - 50.0, side - 20.0, 36.0);
-    let h = ui::button(ctx, UI, "launch", go, "LAUNCH", tone, can.is_ok());
+    let h = ui::button(ctx, UI, "launch", go, "Launch", tone, can.is_ok());
     cx.mark(Want::Button("launch"), go);
     if let (Err(why), true) = (can, h.hovered) {
         cx.tip(why, "", WARN, vec2(go.x + go.w * 0.5, go.y));
@@ -1291,14 +1337,14 @@ fn banners(ctx: &mut Ctx, cx: &mut Cx) {
         ui::block(ctx, UI, rect);
         let space = b.phase == Phase::Space;
         ui::icon(ctx, UI, vec2(rect.x + 24.0, rect.y + 25.0), 22.0, if space { icons::SHIPS } else { icons::TROOPS }, BAD);
-        ui::label(ctx, UI, rect.x + 46.0, rect.y + 25.0, 18.0, TEXT, true, 0.0, &game.map.planet_name(b.at).to_uppercase());
-        let bars = Rect::new(rect.x + 180.0, rect.y + 16.0, if ours { 170.0 } else { 264.0 }, 6.0);
+        ui::label(ctx, UI, rect.x + 46.0, rect.y + 25.0, 18.0, TEXT, true, 0.0, game.map.planet_name(b.at));
+        let bars = Rect::new(rect.x + 180.0, rect.y + 14.0, if ours { 170.0 } else { 264.0 }, 8.0);
         ui::bar(ctx, UI, bars, share(&b.atk_hp, &b.atk_start), LINE, faction_color(b.attacker));
         // The defender's troops and ships, or its guns and shield when it has none.
         let guns = (b.structs.iter().sum::<f64>() + b.shield) / (b.structs_start.iter().sum::<f64>() + b.shield_start).max(1.0);
         let held = if b.def_start.iter().any(|n| *n > 0) { share(&b.def_hp, &b.def_start) } else { guns as f32 };
-        ui::bar(ctx, UI, Rect::new(bars.x, bars.y + 14.0, bars.w, 6.0), held, LINE, faction_color(b.defender));
-        if ours && ui::button(ctx, UI, ("retreat", b.fleet), Rect::new(rect.x + 360.0, rect.y + 10.0, 88.0, 30.0), if b.retreat { "LEAVING" } else { "RETREAT" }, WARN, !b.retreat).clicked {
+        ui::bar(ctx, UI, Rect::new(bars.x, bars.y + 14.0, bars.w, 8.0), held, LINE, faction_color(b.defender));
+        if ours && ui::button(ctx, UI, ("retreat", b.fleet), Rect::new(rect.x + 360.0, rect.y + 10.0, 88.0, 30.0), if b.retreat { "Leaving" } else { "Retreat" }, WARN, !b.retreat).clicked {
             cx.orders.push(Order::Recall(b.fleet));
             cx.cues.push("back");
         } else if h.clicked {
@@ -1317,8 +1363,9 @@ fn notices(ctx: &mut Ctx, cx: &mut Cx, dt: f32) {
     let mut y = if cx.here.is_some() { 340.0 } else { 84.0 };
     for t in cx.hud.toasts.iter().rev() {
         let show = (t.age / 0.18).min(1.0) * ((4.5 - t.age) / 0.4).min(1.0);
-        let rect = Rect::new(cx.r - 28.0 - 280.0 + (1.0 - show) * 40.0, y, 280.0, 36.0);
-        ui::plate(ctx, TOP, rect, 8.0, PLATE.alpha(0.92 * show), t.tone.alpha(0.5 * show));
+        let pop = 18.0 * (std::f32::consts::PI * (t.age / 0.32).min(1.0)).sin();
+        let rect = Rect::new(cx.r - 28.0 - 280.0 + (1.0 - show) * 40.0 - pop, y, 280.0, 36.0);
+        ui::plate(ctx, TOP, rect, 8.0, PLATE.alpha(0.94 * show), t.tone.alpha(0.6 * show));
         ui::icon(ctx, TOP, vec2(rect.x + 20.0, rect.y + 18.0), 16.0, t.icon, t.tone.alpha(show));
         ui::label(ctx, TOP, rect.x + 38.0, rect.y + 18.0, 16.0, TEXT.alpha(show), false, 0.0, &t.text);
         y += 42.0;
@@ -1328,20 +1375,52 @@ fn notices(ctx: &mut Ctx, cx: &mut Cx, dt: f32) {
     for f in &mut cx.hud.flyers {
         f.age += dt;
     }
+    let home = |res: usize| vec2(BANK_X + 34.0 + res as f32 * BANK_W, 37.0);
     for i in 0..cx.hud.flyers.len() {
-        if cx.hud.flyers[i].age >= FLIGHT {
-            cx.hud.pulse[cx.hud.flyers[i].res] = 1.0;
+        let (res, age) = (cx.hud.flyers[i].res, cx.hud.flyers[i].age);
+        if age >= FLIGHT {
+            cx.hud.pulse[res] = 1.0;
+            cx.burst(home(res), ui::RES[res], 5);
+        } else if age >= 0.0 {
+            let k = age / FLIGHT;
+            // Up and out first, then home, trailing sparkles.
+            let at = cx.hud.flyers[i].from.lerp(home(res), k * k * (3.0 - 2.0 * k)) + vec2(0.0, -90.0) * (std::f32::consts::PI * k).sin();
+            ui::dot(ctx, TOP, at, 15.0, ui::RES[res].alpha(0.4));
+            ui::icon(ctx, TOP, at, 20.0, ui::RES_ICON[res], ui::RES[res]);
+            if (age * 24.0) as u32 != ((age - dt) * 24.0) as u32 {
+                cx.hud.sparks.push(Spark { at, vel: vec2(0.0, 30.0), age: 0.0, life: 0.35, tone: ui::RES[res] });
+            }
         }
     }
     cx.hud.flyers.retain(|f| f.age < FLIGHT);
-    for f in cx.hud.flyers.iter().filter(|f| f.age >= 0.0) {
-        let k = f.age / FLIGHT;
-        let to = vec2(BANK_X + 34.0 + f.res as f32 * BANK_W, 39.0);
-        // Up and out first, then home.
-        let at = f.from.lerp(to, k * k * (3.0 - 2.0 * k)) + vec2(0.0, -90.0) * (std::f32::consts::PI * k).sin();
-        ui::dot(ctx, TOP, at, 13.0, ui::RES[f.res].alpha(0.35));
-        ui::icon(ctx, TOP, at, 18.0, ui::RES_ICON[f.res], ui::RES[f.res]);
+}
+
+/// Sparkles: they fly out, slow, sink a little and wink away.
+fn sparks(ctx: &mut Ctx, cx: &mut Cx, dt: f32) {
+    for s in &mut cx.hud.sparks {
+        s.age += dt;
+        s.vel = s.vel * (1.0 - 3.0 * dt).max(0.0) + vec2(0.0, 150.0 * dt);
+        s.at += s.vel * dt;
     }
+    cx.hud.sparks.retain(|s| s.age < s.life);
+    for s in &cx.hud.sparks {
+        let k = 1.0 - s.age / s.life;
+        ui::sparkle(ctx, TOP, s.at, 5.0 + 12.0 * k, s.tone.alpha(k.sqrt()), s.age * 4.0);
+    }
+}
+
+/// A card in the middle of the screen: it bobs a little, and sparkles wink round its edge.
+fn card(ctx: &mut Ctx, time: f32, rect: Rect, tone: Color) -> Rect {
+    let rect = Rect::new(rect.x, rect.y + 4.0 * (time * 1.7).sin(), rect.w, rect.h);
+    ui::plate(ctx, TOP, rect, 18.0, PLATE.alpha(0.97), tone);
+    ui::block(ctx, TOP, rect);
+    for k in 0..8 {
+        let f = k as f32;
+        let wink = (time * 1.9 + f * 1.7).sin().max(0.0).powi(3);
+        let at = vec2(rect.x + rect.w * (f * 0.618 + 0.11).fract(), if k % 2 == 0 { rect.y } else { rect.y + rect.h }) + vec2((f * 2.4).sin(), (f * 1.3).cos()) * 14.0;
+        ui::sparkle(ctx, TOP, at, 4.0 + 18.0 * wink, Color::WHITE.alpha(wink), time * 0.6 + f);
+    }
+    rect
 }
 
 /// The tip for whatever is under the pointer.
@@ -1363,7 +1442,7 @@ fn tip(ctx: &mut Ctx, cx: &mut Cx) {
         row += 20.0;
     }
     if let Some((cost, secs)) = t.cost {
-        ui::fill(ctx, TOP, Rect::new(x + 16.0, row - 8.0, w - 32.0, 1.0), LINE);
+        ui::fill(ctx, TOP, Rect::new(x + 16.0, row - 8.0, w - 32.0, 2.0), LINE);
         let mut at = x + 16.0;
         for r in 0..RES {
             if cost[r] < 0.5 {
@@ -1384,17 +1463,15 @@ fn coach(ctx: &mut Ctx, cx: &mut Cx) {
         return;
     }
     if cx.hud.welcome {
-        let rect = Rect::new(960.0 - 270.0, 380.0, 540.0, 250.0);
-        ui::plate(ctx, TOP, rect, 18.0, PLATE.alpha(0.97), ACCENT.alpha(0.7));
-        ui::block(ctx, TOP, rect);
-        ui::label(ctx, TOP, 960.0, rect.y + 52.0, 40.0, TEXT, true, 0.5, "THIS WORLD IS YOURS");
+        let rect = card(ctx, cx.time, Rect::new(960.0 - 270.0, 380.0, 540.0, 250.0), ACCENT.alpha(0.8));
+        ui::label(ctx, TOP, 960.0, rect.y + 52.0, 40.0, TEXT, true, 0.5, "This world is yours");
         ui::label(ctx, TOP, 960.0, rect.y + 96.0, 19.0, DIM, false, 0.5, "Build it up. Raise an army. Take the cluster.");
-        ui::label(ctx, TOP, 960.0, rect.y + 136.0, 17.0, ACCENT, true, 0.5, "DRAG TO LOOK AROUND   ·   SCROLL TO ZOOM");
-        if ui::button(ctx, TOP, "begin", Rect::new(rect.x + 40.0, rect.y + 178.0, 280.0, 44.0), "SHOW ME HOW", ACCENT, true).clicked {
+        ui::label(ctx, TOP, 960.0, rect.y + 136.0, 17.0, ACCENT, true, 0.5, "Drag to look around   ·   Scroll to zoom");
+        if ui::button(ctx, TOP, "begin", Rect::new(rect.x + 40.0, rect.y + 178.0, 280.0, 44.0), "Show me how", ACCENT, true).clicked {
             cx.hud.welcome = false;
             cx.cues.push("select");
         }
-        if ui::button(ctx, TOP, "alone", Rect::new(rect.x + 336.0, rect.y + 178.0, 164.0, 44.0), "SKIP", DIM, true).clicked {
+        if ui::button(ctx, TOP, "alone", Rect::new(rect.x + 336.0, rect.y + 178.0, 164.0, 44.0), "Skip", DIM, true).clicked {
             cx.hud.welcome = false;
             cx.orders.push(Order::SkipTutorial);
         }
@@ -1430,6 +1507,7 @@ fn salvage(ctx: &mut Ctx, cx: &mut Cx, at: Vec2) {
     }
     if h.clicked {
         cx.orders.push(Order::Claim);
+        cx.burst(at, GOLD, 24);
     }
 }
 
@@ -1451,16 +1529,14 @@ fn away(ctx: &mut Ctx, cx: &mut Cx) {
     if haul.iter().sum::<f64>() < 1.0 || (cx.game.tutorial && cx.hud.welcome) {
         return;
     }
-    let rect = Rect::new(960.0 - 270.0, 370.0, 540.0, 280.0);
-    ui::plate(ctx, TOP, rect, 18.0, PLATE.alpha(0.97), GOLD.alpha(0.8));
-    ui::block(ctx, TOP, rect);
-    ui::label(ctx, TOP, 960.0, rect.y + 50.0, 40.0, TEXT, true, 0.5, "WELCOME BACK");
+    let rect = card(ctx, cx.time, Rect::new(960.0 - 270.0, 370.0, 540.0, 280.0), GOLD.alpha(0.85));
+    ui::label(ctx, TOP, 960.0, rect.y + 50.0, 40.0, TEXT, true, 0.5, "Welcome back");
     let line = format!("Away {}. Your colonies kept working at half pace.", span(gone));
     ui::label(ctx, TOP, 960.0, rect.y + 92.0, 19.0, DIM, false, 0.5, &line);
     // Nothing more could be put by: say what would let more.
     let most = cx.game.away_room();
     if haul.iter().any(|h| *h >= most) {
-        ui::label(ctx, TOP, 960.0, rect.y + 118.0, 16.0, ACCENT, true, 0.5, "THEY RAN OUT OF ROOM  ·  DEPOTS MAKE MORE");
+        ui::label(ctx, TOP, 960.0, rect.y + 118.0, 16.0, ACCENT, true, 0.5, "They ran out of room  ·  Depots make more");
     }
     let beat = 0.5 + 0.5 * (cx.time * 3.0).sin();
     for r in 0..RES {
@@ -1470,23 +1546,22 @@ fn away(ctx: &mut Ctx, cx: &mut Cx) {
         ui::icon(ctx, TOP, vec2(x - w * 0.5 - 6.0, rect.y + 166.0), 28.0 + 3.0 * beat, ui::RES_ICON[r], ui::RES[r]);
         ui::label(ctx, TOP, x - w * 0.5 + 16.0, rect.y + 166.0, 34.0, if haul[r] >= most { WARN } else { TEXT }, true, 0.0, &text);
     }
-    if ui::button(ctx, TOP, "collect", Rect::new(rect.x + 110.0, rect.y + 212.0, 320.0, 46.0), "COLLECT", GOLD, true).clicked {
+    if ui::button(ctx, TOP, "collect", Rect::new(rect.x + 110.0, rect.y + 212.0, 320.0, 46.0), "Collect", GOLD, true).clicked {
         cx.orders.push(Order::Collect);
+        cx.burst(vec2(960.0, rect.y + 235.0), GOLD, 30);
     }
 }
 
 /// The game is won: say so once, and offer to carry on.
 fn victory(ctx: &mut Ctx, cx: &mut Cx) {
-    let rect = Rect::new(960.0 - 240.0, 400.0, 480.0, 210.0);
-    ui::plate(ctx, TOP, rect, 18.0, PLATE.alpha(0.96), ACCENT);
-    ui::block(ctx, TOP, rect);
-    ui::label(ctx, TOP, 960.0, rect.y + 56.0, 44.0, ACCENT, true, 0.5, "THE CLUSTER IS YOURS");
+    let rect = card(ctx, cx.time, Rect::new(960.0 - 240.0, 400.0, 480.0, 210.0), ACCENT);
+    ui::label(ctx, TOP, 960.0, rect.y + 56.0, 40.0, ACCENT, true, 0.5, "The cluster is yours");
     let line = format!("{} worlds · {} · {} stars won", cx.game.mine().count(), ui::clock(cx.game.t), cx.game.stars_won());
     ui::label(ctx, TOP, 960.0, rect.y + 104.0, 18.0, DIM, false, 0.5, &line);
-    if ui::button(ctx, TOP, "carry on", Rect::new(rect.x + 30.0, rect.y + 142.0, 200.0, 40.0), "CARRY ON", ACCENT, true).clicked {
+    if ui::button(ctx, TOP, "carry on", Rect::new(rect.x + 30.0, rect.y + 142.0, 200.0, 40.0), "Carry on", ACCENT, true).clicked {
         cx.hud.carried_on = true;
     }
-    if ui::button(ctx, TOP, "again", Rect::new(rect.x + 250.0, rect.y + 142.0, 200.0, 40.0), "NEW CLUSTER", GOLD, true).clicked {
+    if ui::button(ctx, TOP, "again", Rect::new(rect.x + 250.0, rect.y + 142.0, 200.0, 40.0), "New cluster", GOLD, true).clicked {
         cx.orders.push(Order::NewGame);
         cx.hud.carried_on = false;
     }

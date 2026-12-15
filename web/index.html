@@ -5,18 +5,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Idle Galaxy</title>
 <meta name="description" content="Build on a world, raid your neighbours, take the cluster.">
-<meta name="theme-color" content="#04050a">
+<meta name="theme-color" content="#1c1216">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3CradialGradient id='g'%3E%3Cstop offset='0' stop-color='%23fff6e0'/%3E%3Cstop offset='.35' stop-color='%23ffc27a'/%3E%3Cstop offset='1' stop-color='%23ffc27a' stop-opacity='0'/%3E%3C/radialGradient%3E%3C/defs%3E%3Ccircle cx='32' cy='32' r='30' fill='url(%23g)'/%3E%3C/svg%3E">
 <style>
-@font-face { font-family: Barlow; src: url(assets/fonts/BarlowCondensed-Medium.ttf); font-weight: 500; }
-@font-face { font-family: Barlow; src: url(assets/fonts/BarlowCondensed-SemiBold.ttf); font-weight: 600; }
+@font-face { font-family: Fredoka; src: url(assets/fonts/Fredoka-Medium.ttf); font-weight: 500; }
+@font-face { font-family: Fredoka; src: url(assets/fonts/Fredoka-SemiBold.ttf); font-weight: 600; }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: #04050a; overflow: hidden; }
-body { font-family: Barlow, system-ui, sans-serif; font-weight: 500; color: #e8ecf6; -webkit-font-smoothing: antialiased; }
+body { font-family: Fredoka, system-ui, sans-serif; font-weight: 500; color: #fff4de; -webkit-font-smoothing: antialiased; }
 canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; outline: none; touch-action: none; }
 #gate {
   position: fixed; inset: 0; display: grid; place-items: center; z-index: 2;
-  background: radial-gradient(120vmax 80vmax at 50% 120%, #1a1230 0%, #0a0a18 45%, #04050a 75%);
+  background: radial-gradient(120vmax 80vmax at 50% 120%, #6a3b4a 0%, #2c1b29 42%, #140d14 78%);
   transition: opacity 1.2s ease, visibility 1.2s;
 }
 #gate.gone { opacity: 0; visibility: hidden; pointer-events: none; }
@@ -33,22 +33,23 @@ canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block;
     radial-gradient(1px 1px at 6% 52%, #fff 50%, transparent 51%);
 }
 .card { position: relative; text-align: center; width: min(560px, 88vw); }
-h1 { margin: 0; font-weight: 600; font-size: clamp(44px, 9vw, 88px); letter-spacing: .18em; padding-left: .18em; line-height: 1;
-  background: linear-gradient(180deg, #ffffff 0%, #c9d6ff 60%, #8f9fd6 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.bar { margin-top: 44px; height: 2px; width: 100%; background: #ffffff14; border-radius: 2px; overflow: hidden; }
-.bar > i { display: block; height: 100%; width: 0; background: #40ebc7; transition: width .25s ease; }
-.status { margin-top: 14px; font-size: 12px; color: #7d89a8; letter-spacing: .08em; text-transform: uppercase; min-height: 1.2em; }
+h1 { margin: 0; font-weight: 600; font-size: clamp(44px, 9vw, 88px); line-height: 1;
+  background: linear-gradient(180deg, #fffaf0 0%, #ffe2b4 60%, #ffb98a 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.bar { margin-top: 40px; height: 10px; width: 100%; background: #ffffff1c; border-radius: 999px; overflow: hidden; }
+.bar > i { display: block; height: 100%; width: 0; border-radius: 999px; background: linear-gradient(180deg, #b0e0ff, #7cc4f5); transition: width .25s ease; }
+.status { margin-top: 14px; font-size: 14px; color: #cdb5a1; min-height: 1.2em; }
 button {
-  margin-top: 8px; font: 600 17px Barlow, system-ui, sans-serif; letter-spacing: .14em; text-transform: uppercase; color: #0b0d18;
-  background: linear-gradient(180deg, #ffffff, #d7def2); border: 0; border-radius: 999px; padding: 15px 38px; cursor: pointer;
-  box-shadow: 0 0 0 1px #ffffff30, 0 10px 40px #7aa2ff40; transition: transform .2s ease, box-shadow .2s ease;
+  margin-top: 10px; font: 600 20px Fredoka, system-ui, sans-serif; color: #331f1c;
+  background: linear-gradient(180deg, #ffe08a, #ffc95c); border: 0; border-radius: 16px; padding: 14px 44px; cursor: pointer;
+  box-shadow: 0 5px 0 #a8742c, 0 14px 30px #00000066; transition: transform .12s ease, box-shadow .12s ease;
 }
-button:hover { transform: translateY(-1px); box-shadow: 0 0 0 1px #ffffff60, 0 14px 50px #7aa2ff70; }
-button:focus-visible { outline: 2px solid #7aa2ff; outline-offset: 4px; }
+button:hover { transform: translateY(-2px); box-shadow: 0 7px 0 #a8742c, 0 18px 36px #00000066; }
+button:active { transform: translateY(4px); box-shadow: 0 1px 0 #a8742c, 0 6px 14px #00000066; }
+button:focus-visible { outline: 3px solid #b0e0ff; outline-offset: 4px; }
 .hidden { display: none; }
-.foot { position: absolute; bottom: 22px; left: 0; right: 0; text-align: center; font-size: 12px; color: #5d6886; letter-spacing: .04em; }
-.foot a { color: #8592b4; text-decoration: none; }
-.foot a:hover { color: #c9d3ee; }
+.foot { position: absolute; bottom: 22px; left: 0; right: 0; text-align: center; font-size: 13px; color: #8e7468; }
+.foot a { color: #cdb5a1; text-decoration: none; }
+.foot a:hover { color: #fff4de; }
 .err { color: #ff9a8a; text-transform: none; letter-spacing: 0; font-size: 13px; line-height: 1.5; }
 </style>
 </head>
@@ -56,7 +57,7 @@ button:focus-visible { outline: 2px solid #7aa2ff; outline-offset: 4px; }
 <canvas id="game" tabindex="0" aria-label="Idle Galaxy"></canvas>
 <div id="gate">
   <div class="card">
-    <h1>IDLE GALAXY</h1>
+    <h1>Idle Galaxy</h1>
     <div class="bar" id="bar"><i></i></div>
     <div class="status" id="status">Loading</div>
     <button id="enter" class="hidden">Play</button>

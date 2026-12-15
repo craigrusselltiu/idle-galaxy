@@ -97,7 +97,7 @@ fn finish(hdr: vec3<f32>, exposure: f32, px: vec2<f32>) -> vec3<f32> {
     return to_linear(clamp(mapped + vec3<f32>(d), vec3<f32>(0.0), vec3<f32>(1.0)));
 }
 // The finished 3D picture (src/post.rs): the scene, the glow of its lights over it, a
-// vignette and film grain. Down among a world's buildings the lens narrows its focus to a
+// lamp-lit cast (cream in the lights, plum in the shade), a soft vignette and film grain. Down among a world's buildings the lens narrows its focus to a
 // band across the middle, so the colony looks like a model on a table. The interface draws
 // after it, untouched.
 // params: 0.x glow, y vignette, z grain, w time; 1.x how narrow the focus is (0 to 1),
@@ -129,8 +129,9 @@ fn mesh(in: MeshInput) -> vec4<f32> {
     let glow = textureSampleLevel(image2, image2_sampler, in.uv, 0.0).rgb;
     // Light adds, and never past white.
     col = vec3<f32>(1.0) - (vec3<f32>(1.0) - col) * (vec3<f32>(1.0) - min(glow * p.x, vec3<f32>(1.0)));
-    let vignette = 1.0 - smoothstep(0.1, 0.85, dot(d, d) * 2.0) * p.y;
-    var s = to_srgb(col * vignette);
+    col *= mix(vec3<f32>(0.95, 0.94, 1.07), vec3<f32>(1.05, 1.0, 0.93), smoothstep(0.0, 0.55, dot(col, vec3<f32>(0.2126, 0.7152, 0.0722))));
+    let edge = smoothstep(0.1, 0.85, dot(d, d) * 2.0) * p.y;
+    var s = to_srgb(col * mix(vec3<f32>(1.0), vec3<f32>(0.4, 0.33, 0.52), edge));
     let grain = (pixel_hash(in.position.xy, u32(floor(p.w * 24.0))) - 0.5) * p.z * (1.0 - s * 0.6);
     s = clamp(s + grain, vec3<f32>(0.0), vec3<f32>(1.0));
     return vec4<f32>(to_linear(s), 1.0);

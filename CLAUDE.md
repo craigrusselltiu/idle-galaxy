@@ -12,11 +12,19 @@ behaviour changes.
   clock, no disk. Balance lives here and is unit-tested here.
 - `crates/galaxy_core`: seeded generation (galaxy, stars, systems, names), noise, billboards,
   lines, and `models.rs`, which builds every building, unit and ship in code with the `Kit`
-  of shapes (`models/buildings.rs`, `specials.rs`, `units.rs` hold the designs). A model is
-  a list of parts: solid, glass or light, still or turning about a pivot. Its test checks
-  every face's winding against its normal. `terrain.rs` repeats the planet shader's height
+  of shapes (`models/homes.rs` holds the seven buildings every colony starts with,
+  `buildings.rs` the towers and yards, `specials.rs` and `units.rs` the rest; `cozy.rs` is
+  the props they share: roofs, windows, trees, fences, bunting). A model is a list of parts,
+  at most eight: solid, glass or light, still or turning about a pivot. Its test checks
+  every face's winding against its normal. A vertex colour's alpha names its surface for
+  `shaders/model.wgsl` (0 plaster, 1 metal, 2 stone, 3 glass, 4 living, 5 roof tiles,
+  6 boards, 7 brick, 8 thatch). Surfaces are plain colour on purpose: the surface only sets
+  how matt a face is, and roof tiles show their courses. Do not add textures back. `models::smoke` says where each building's chimneys and
+  fires are. `terrain.rs` repeats the planet shader's height
   field on the CPU to say whether a point of a world will bear a colony; keep it in step
-  with `world_height` and `sea_level` in `shaders/lib/world.wgsl`. Both crates are built at
+  with `world_height` (four octaves at most), `sea_level` and the lava threshold in
+  `shaders/lib/world.wgsl`. That shader writes its colours as they should look on screen;
+  `planet.wgsl` decodes them. Worlds are flat colour in bands on purpose: no grain. Both crates are built at
   `opt-level = 3` even in development.
 - `src/`: the game, a Fowlr module (`fowlr::module!`), reloaded while it runs.
   `state.rs` owns the one `Game` (load, orders, tick, save) and hands each frame's events to
@@ -64,6 +72,13 @@ behaviour changes.
 - View numbers: row 6 the sun's colour, row 7 the shadow map's size and texel size, row 8
   the sun in the colony's frame, rows 9 to 12 the shadow matrix. `lib/shadow.wgsl` reads the
   map; a mesh takes shadow when its `params[2].w` is 2.
+- The mesh vertex stage normalises normals. `fx.rs` packs a particle's shape and turn into
+  its normal as `(shape, turn, 1)`, so `shaders/fx.wgsl` reads them as `normal.xy / normal.z`.
+- Particles are added light only, and live in a colony's frame, where the planet's centre is
+  `(0, -GLOBE, 0)`.
+- Interface shapes (`shaders/ui.wgsl`) are drawn on quads larger than the shape by
+  `params[3].y`, the room a panel or a key needs for its shadow; hit rectangles are not
+  enlarged. `ui::text` scales every size by `FIT` for the face.
 - `ui::width` divides the engine's measure by the layer's text scale: plain text draws wider
   than `Ctx::text_size` reports for a shaped block when the window is not 1080 high.
 - Views use reversed depth (1 near, 0 far); `glam::camera::rh::proj::directx`.
@@ -94,7 +109,8 @@ python tools/capture/shot.py out.png   # run on a hidden desktop, muted, and sav
 `shot.py --env NAME=VALUE` passes the capture hooks in `src/lib.rs`: `GALAXY_STAGE` (1 a
 built-up home world, 2 also an invasion under way), `GALAXY_GOTO=galaxy|cluster|system|home|enemy|port[,distance factor]`,
 `GALAXY_CAM=yaw,pitch`, `GALAXY_PHOTO`, `GALAXY_GALLERY=page[,which[,turn]]` (models large on
-screen: pages 0 and 1 buildings, 2 world buildings, 3 to 5 units; `which` shows one alone),
+screen: pages 0 and 1 buildings, 2 world buildings, 3 to 5 units; `which` shows one alone;
+page 9 is every interface icon, large and at the sizes it is used at),
 `GALAXY_AWAY=seconds` (as if back after that long), `GALAXY_SALVAGE=seconds` (until the next
 salvage falls), `GALAXY_SURGE=seconds`, `GALAXY_STARS=count`.
 `tools/capture/journey.py script.json` drives the

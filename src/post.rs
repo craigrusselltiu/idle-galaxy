@@ -36,7 +36,7 @@ pub fn draw(ctx: &mut Ctx, px: Vec2, tilt: f32) {
     }
     let mut m = Material::new(ctx.shader("shaders/show.wgsl"));
     // x: glow, y: vignette, z: grain, w: time.
-    m.params[0] = [0.85, 0.34, 0.025, ctx.time % 1000.0];
+    m.params[0] = [1.05, 0.34, 0.02, ctx.time % 1000.0];
     // The widest blur is 0.75% of the picture's height.
     m.params[1] = [tilt, 0.0075 * px.y / px.x.max(1.0), 0.0075, 0.54];
     pass(ctx, SHOW, m, [Some(SCENE), Some(GLOW[2])]);

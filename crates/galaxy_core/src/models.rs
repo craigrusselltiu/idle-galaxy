@@ -19,6 +19,8 @@ use glam::{Mat3, Mat4, Quat, Vec3};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 mod buildings;
+mod cozy;
+mod homes;
 mod specials;
 mod units;
 
@@ -46,28 +48,40 @@ pub struct Part {
 
 pub type Model = Vec<Part>;
 
-const HULL: u32 = 0xB4B8BA;
-const BONE: u32 = 0xD2CCBD;
-const STEEL: u32 = 0x808890;
-const IRON: u32 = 0x454B53;
-const OLIVE: u32 = 0x565F49;
-const DARK: u32 = 0x202328;
-const CONCRETE: u32 = 0x77797A;
-const SLATE: u32 = 0x3C4046;
-const GLASS: u32 = 0x8FC6D6;
-const NAVY: u32 = 0x17233B;
-const LEAF: u32 = 0x4F9655;
-const MOSS: u32 = 0x2D6840;
-const WOOD: u32 = 0x5C4330;
-const RUST: u32 = 0x99573A;
-const HAZARD: u32 = 0xCF9A2B;
-const GOLD: u32 = 0xC4963C;
+// Plaster, whitewash, pewter and old iron: a colony is a village, not a works.
+const HULL: u32 = 0xEFE2C8;
+const BONE: u32 = 0xF7EFDF;
+const STEEL: u32 = 0xA89C8D;
+const IRON: u32 = 0x5E514A;
+const OLIVE: u32 = 0x7E8F5C;
+const DARK: u32 = 0x2C2523;
+const CONCRETE: u32 = 0xA89E8E;
+const SLATE: u32 = 0x6F665E;
+const GLASS: u32 = 0xA8DDE0;
+const NAVY: u32 = 0x2B2A42;
+const LEAF: u32 = 0x6FB550;
+const MOSS: u32 = 0x3F8C4B;
+const GRASS: u32 = 0x7CB45E;
+const WOOD: u32 = 0x8C5C3B;
+const TIMBER: u32 = 0x6B4631;
+const RUST: u32 = 0xB9583B;
+const TILE: u32 = 0xCB6240;
+const BRICK: u32 = 0xA85742;
+const BARN: u32 = 0xB44E3C;
+const STRAW: u32 = 0xE6C870;
+const CANVAS: u32 = 0xEADFC6;
+const COPPER: u32 = 0xC97C4C;
+const HAZARD: u32 = 0xF0B03C;
+const GOLD: u32 = 0xDBA640;
 const SAND: u32 = 0xC8AD84;
 const ICE: u32 = 0xD0E4EE;
-const TEAL: u32 = 0x3B6670;
+const TEAL: u32 = 0x4F9C9B;
 const CHITIN: u32 = 0x55475F;
-const WARM: u32 = 0xFFB347;
-const CYAN: u32 = 0x6FE6FF;
+const PINK: u32 = 0xFF9CB8;
+const BERRY: u32 = 0xE2504C;
+const PUMPKIN: u32 = 0xEE8A30;
+const WARM: u32 = 0xFFB95A;
+const CYAN: u32 = 0x82ECE2;
 const ACID: u32 = 0x9BE564;
 const VIOLET: u32 = 0xB48CFF;
 const LAVA: u32 = 0xFF6A2B;
@@ -110,6 +124,8 @@ struct Kit {
     surf: f32,
     /// The axis the face being made is flattened along for its texture.
     flat: usize,
+    /// Which way the face being made looks, for laying tiles down its slope.
+    lie: Vec3,
 }
 
 /// A colour in one float: seven bits a channel of its square root.
@@ -161,7 +177,7 @@ fn mirror() -> Mat4 {
 
 impl Kit {
     fn new() -> Kit {
-        Kit { groups: vec![Group::default()], g: 0, s: 0, m: Mat4::IDENTITY, normals: Mat3::IDENTITY, mirrored: false, c: [1.0; 4], x: 0.0, bevel: 0.03, vary: 0.0, surf: 0.0, flat: 1 }
+        Kit { groups: vec![Group::default()], g: 0, s: 0, m: Mat4::IDENTITY, normals: Mat3::IDENTITY, mirrored: false, c: [1.0; 4], x: 0.0, bevel: 0.05, vary: 0.0, surf: 0.0, flat: 1, lie: Vec3::Y }
     }
 
     fn colour(&mut self, hex: u32, flag: f32, x: f32, skin: usize, surf: f32) {
@@ -176,7 +192,8 @@ impl Kit {
     fn paint(&mut self, hex: u32) {
         let surf = match hex {
             CONCRETE | SLATE => 2.0,
-            LEAF | MOSS | WOOD => 4.0,
+            LEAF | MOSS | GRASS => 4.0,
+            WOOD | TIMBER => 6.0,
             _ => 0.0,
         };
         self.colour(hex, 1.0, 0.18, 0, surf);
@@ -259,6 +276,8 @@ impl Kit {
         let p = self.m.transform_point3(p);
         let n = (self.normals * n).normalize_or(Vec3::Y);
         let (tu, tv) = match self.flat {
+            // Roof tiles run in level courses, as far apart down a shallow slope as a steep one.
+            _ if self.surf == 5.0 && self.lie.y.abs() < 0.98 => (if self.lie.x.abs() > self.lie.z.abs() { p.z } else { p.x }, p.y / (1.0 - self.lie.y * self.lie.y).sqrt().max(0.25)),
             0 => (p.z, p.y),
             1 => (p.x, p.z),
             _ => (p.x, p.y),
@@ -292,7 +311,8 @@ impl Kit {
         }
         let flip = normal.dot(centre - inside) < 0.0;
         let normal = if flip { -normal } else { normal };
-        self.flat = flat(self.normals * normal);
+        self.lie = (self.normals * normal).normalize_or(Vec3::Y);
+        self.flat = flat(self.lie);
         let keep = self.c;
         if self.vary > 0.0 {
             // The same shade on both sides of a mirrored model.
@@ -317,7 +337,8 @@ impl Kit {
     fn soft(&mut self, p: [Vec3; 4], n: [Vec3; 4], k: [f32; 4]) {
         let lie = (p[1] - p[0]).cross(p[2] - p[0]) + (p[2] - p[0]).cross(p[3] - p[0]);
         let flip = lie.dot(n[0] + n[1] + n[2] + n[3]) < 0.0;
-        self.flat = flat(self.normals * (n[0] + n[1] + n[2] + n[3]));
+        self.lie = (self.normals * (n[0] + n[1] + n[2] + n[3])).normalize_or(Vec3::Y);
+        self.flat = flat(self.lie);
         let i = [0, 1, 2, 3].map(|c| self.vert(p[c], n[c], k[c]));
         for t in [[0, 1, 2], [0, 2, 3]] {
             if (p[t[1]] - p[t[0]]).cross(p[t[2]] - p[t[0]]).length_squared() > 1e-14 {
@@ -747,21 +768,36 @@ pub fn unit(u: usize) -> Model {
     m.done(u < 13)
 }
 
-/// The ground a building stands on: a round slab whose top sits at y = 0, with a kerb in its
-/// owner's colour, lights running round it and a skirt sunk into the world.
+/// The ground a building stands on: a round knoll of turf whose top sits at y = 0, walled in
+/// stone with a ribbon in its owner's colour, small lamps glowing round it.
 pub fn plot() -> Model {
     let mut m = Kit::new();
     m.paint(CONCRETE);
-    m.lathe(0.0, 0.0, 0.0, &[(1.4, -0.6), (1.82, -0.14), (1.82, 0.02), (1.74, 0.07), (1.62, 0.07), (1.62, 0.0), (0.0, 0.0)], 32);
-    m.paint(SLATE);
-    m.band(0.0, -0.3, 0.0, 1.66, 1.86, 0.1, 32);
+    m.lathe(0.0, 0.0, 0.0, &[(1.4, -0.6), (1.84, -0.16), (1.86, -0.03), (1.76, 0.0)], 32);
+    m.paint(GRASS);
+    m.lathe(0.0, 0.0, 0.0, &[(1.76, 0.0), (0.0, 0.0)], 32);
     m.team(0.9);
-    m.band(0.0, -0.1, 0.0, 1.82, 1.86, 0.07, 32);
+    m.band(0.0, -0.13, 0.0, 1.84, 1.88, 0.06, 32);
     m.round(8, |m, k| {
-        m.team_glow(RUN + k as f32 / 8.0 * 0.95);
-        m.chip(1.68, 0.07, 0.0, 0.08, 0.03, 0.2);
+        m.paint(BONE);
+        m.ball(1.8, 0.0, 0.0, 0.07, 0.05, 0.07, 6, 0.0);
+        m.team_glow(BREATHE + k as f32 / 8.0 * 0.95);
+        m.ball(1.8, 0.07, 0.0, 0.04, 0.04, 0.04, 6, 0.0);
     });
     m.done(false)
+}
+
+/// Where smoke or steam rises from building `b` (in `galaxy_sim::B` order), in its own units,
+/// and whether it is the sparks of a fire.
+pub fn smoke(b: usize) -> &'static [([f32; 3], bool)] {
+    match b {
+        0 => &[([-0.82, 2.56, -0.7], false)],
+        1 => &[([0.42, 2.02, -0.86], false)],
+        3 => &[([1.05, 1.5, 1.05], false), ([-1.05, 1.5, -1.05], false)],
+        5 => &[([1.32, 1.86, -1.0], false)],
+        6 => &[([0.2, 1.92, -0.66], false), ([0.82, 0.42, 0.62], true)],
+        _ => &[],
+    }
 }
 
 /// A drop pod, falling foot first.

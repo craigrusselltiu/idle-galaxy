@@ -18,14 +18,16 @@ fn ring_density(u: f32, seed: u32) -> f32 {
     if (u <= 0.0 || u >= 1.0) {
         return 0.0;
     }
-    let f = 0.45 * ring_noise(u * 9.0, seed) + 0.3 * ring_noise(u * 37.0, seed + 1u) + 0.25 * ring_noise(u * 160.0, seed + 2u);
-    var d = clamp(f * 1.7 - 0.35, 0.0, 1.0);
-    // A dark division two thirds of the way out, and soft inner and outer edges.
+    // Seven plain bands, each as thick as chance made it, with a thin gap between each
+    // pair and one wide division.
+    let x = u * 7.0;
+    let f = fract(x);
+    let pick = f32(pcg(u32(i32(floor(x)) + 65536) + seed) & 0xffffu) / 65535.0;
+    var d = 0.4 + 0.28 * floor(pick * 3.0);
+    d *= mix(0.3, 1.0, smoothstep(0.0, 0.06, f) * smoothstep(1.0, 0.94, f));
     let gap = 0.55 + 0.15 * ring_noise(3.7, seed + 3u);
-    d *= smoothstep(0.012, 0.03, abs(u - gap));
-    d *= smoothstep(0.0, 0.06, u) * smoothstep(1.0, 0.9, u);
-    // The innermost ring is a faint haze.
-    d *= mix(0.35, 1.0, smoothstep(0.08, 0.2, u));
+    d *= smoothstep(0.02, 0.03, abs(u - gap));
+    d *= smoothstep(0.0, 0.015, u) * smoothstep(1.0, 0.985, u);
     return d;
 }
 

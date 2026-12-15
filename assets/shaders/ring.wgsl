@@ -130,8 +130,9 @@ fn finish(hdr: vec3<f32>, exposure: f32, px: vec2<f32>) -> vec3<f32> {
     return to_linear(clamp(mapped + vec3<f32>(d), vec3<f32>(0.0), vec3<f32>(1.0)));
 }
 // ---- lib/world.wgsl
-// What a world looks like from space, by kind. Stylised: a few octaves of noise, terraced
-// colour ramps and clean coasts. `n` is a direction in the world's own frame.
+// What a world looks like from space, by kind: a painted toy. Each is a few flat colours laid
+// in bands with clean edges (sea, shallows, sand, grass, hills, snow), under round white
+// clouds. Nothing is grained or speckled. `n` is a direction in the world's own frame.
 
 // How brightly a star lights its worlds, whatever its real output: the eye adapts.
 const PLANET_LIGHT: f32 = 1.9;
@@ -167,10 +168,11 @@ struct World {
     cover: f32,
 }
 
-// The lie of the land, 0 to 1, with `octaves` of detail.
+// The lie of the land, 0 to 1, with `octaves` of detail: never more than four, so coasts
+// are rounded (crates/galaxy_core/src/terrain.rs works out the same height).
 fn world_height(n: vec3<f32>, seed: u32, octaves: i32) -> f32 {
     let warp = fbm3(n * 1.1 + vec3<f32>(7.0), 2, seed + 11u) - 0.5;
-    return fbm3(n * 1.9 + vec3<f32>(warp * 1.3), octaves, seed);
+    return fbm3(n * 1.9 + vec3<f32>(warp * 1.3), min(octaves, 4), seed);
 }
 
 // Sea level for a world `sea` of whose surface is under water.
@@ -178,17 +180,17 @@ fn sea_level(sea: f32) -> f32 {
     return 0.5 + 0.27 * (sea - 0.5);
 }
 
-fn terrace(e: f32, steps: f32) -> f32 {
-    return mix(e, floor(e * steps) / steps, 0.12);
+// 0 below `at`, 1 above, across an edge `w` either side: a clean line that does not shimmer.
+fn edge(at: f32, x: f32, w: f32) -> f32 {
+    return smoothstep(at - w, at + w, x);
 }
 
-// Cloud over n: fronts and cells that curl as they drift.
+// Cloud over n: round white puffs, drifting.
 fn world_cloud(n: vec3<f32>, seed: u32, time: f32, cover: f32) -> f32 {
     let drift = vec3<f32>(time * 0.004, 0.0, time * 0.0025);
-    let curl = fbm3(n * 1.7 + drift * 0.5, 2, seed + 37u) - 0.5;
-    let c = fbm3(n * 2.6 + vec3<f32>(curl * 1.6, curl * 0.7, -curl * 1.2) + drift, 4, seed + 31u);
-    let broken = fbm3(n * 8.0 + drift * 2.0, 2, seed + 33u) - 0.5;
-    return smoothstep(0.57, 0.76, c + broken * 0.16 + (cover - 0.5) * 0.18) * min(cover * 1.5, 0.92);
+    let curl = fbm3(n * 1.6 + drift * 0.5, 2, seed + 37u) - 0.5;
+    let c = fbm3(n * 4.6 + vec3<f32>(curl * 1.1, curl * 0.5, -curl * 0.8) + drift, 2, seed + 31u);
+    return edge(0.69 - (cover - 0.5) * 0.16, c, 0.012) * min(cover * 1.6, 0.96);
 }
 
 fn world(kind: u32, n: vec3<f32>, seed: u32, sea: f32, time: f32, octaves: i32) -> World {
@@ -207,115 +209,126 @@ fn world(kind: u32, n: vec3<f32>, seed: u32, sea: f32, time: f32, octaves: i32) 
     );
 
     if (kind >= 7u) {
-        // Giants: bands along the latitude, sheared and stirred, with a storm or two.
-        let stir = fbm3(n * vec3<f32>(1.6, 5.0, 1.6) + vec3<f32>(time * 0.003, 0.0, 0.0), min(octaves, 5), seed) - 0.5;
-        let eddy = fbm3(n * vec3<f32>(5.0, 16.0, 5.0) + vec3<f32>(stir * 2.0, 0.0, time * 0.002), min(octaves, 3), seed + 9u) - 0.5;
-        let band = sin((n.y + stir * 0.16 + eddy * 0.03) * 17.0 + f32(seed & 63u));
-        let fine = sin((n.y + stir * 0.3 + eddy * 0.06) * 53.0);
-        var a = vec3<f32>(0.6, 0.48, 0.34);
-        var b = vec3<f32>(0.3, 0.2, 0.13);
-        var c = vec3<f32>(0.74, 0.68, 0.57);
+        // Giants: candy stripes along the latitude, their edges waved, and one round storm.
+        let stir = fbm3(n * vec3<f32>(1.6, 4.0, 1.6) + vec3<f32>(time * 0.003, 0.0, 0.0), min(octaves, 3), seed) - 0.5;
+        let band = sin((n.y + stir * 0.14) * 12.0 + f32(seed & 63u));
+        var a = vec3<f32>(0.76, 0.58, 0.38);
+        var b = vec3<f32>(0.72, 0.4, 0.24);
+        var c = vec3<f32>(0.5, 0.26, 0.2);
+        var d = vec3<f32>(0.84, 0.72, 0.52);
         if (kind == 8u) {
-            a = vec3<f32>(0.2, 0.4, 0.52);
-            b = vec3<f32>(0.1, 0.24, 0.42);
-            c = vec3<f32>(0.46, 0.66, 0.72);
+            a = vec3<f32>(0.38, 0.68, 0.68);
+            b = vec3<f32>(0.24, 0.46, 0.72);
+            c = vec3<f32>(0.2, 0.3, 0.62);
+            d = vec3<f32>(0.6, 0.8, 0.82);
         }
-        var col = mix(a, b, smoothstep(-0.45, 0.45, band));
-        col = mix(col, c, smoothstep(0.4, 0.95, fine) * 0.3);
-        col *= 0.9 + 0.3 * eddy;
-        let storm = smoothstep(0.7, 0.78, fbm3(n * 2.3 + vec3<f32>(time * 0.002, 0.0, 9.0), 2, seed + 5u)) * (1.0 - smoothstep(0.3, 0.6, lat));
-        w.albedo = mix(col, c * 1.1, storm) * tinge;
+        var col = mix(c, b, edge(-0.55, band, 0.03));
+        col = mix(col, a, edge(0.0, band, 0.03));
+        col = mix(col, d, edge(0.62, band, 0.03));
+        let spot = fbm3(n * 2.3 + vec3<f32>(time * 0.002, 0.0, 9.0), 2, seed + 5u) * (1.0 - smoothstep(0.3, 0.6, lat));
+        col = mix(col, d, edge(0.72, spot, 0.006));
+        col = mix(col, b, edge(0.76, spot, 0.006));
+        w.albedo = col * tinge;
         return w;
     }
     if (kind == 5u) {
-        // Toxic: nothing but a boiling deck of cloud.
-        let stir = fbm3(n * 2.1 + vec3<f32>(time * 0.004, 0.0, 0.0), min(octaves, 5), seed) - 0.5;
-        let band = sin((n.y + stir * 0.5) * 9.0 + f32(seed & 31u));
-        var col = mix(vec3<f32>(0.4, 0.42, 0.12), vec3<f32>(0.13, 0.22, 0.07), smoothstep(-0.5, 0.5, band));
-        let blot = smoothstep(0.52, 0.72, fbm3(n * 3.0 + vec3<f32>(9.0), 3, seed + 3u));
-        w.albedo = mix(col, vec3<f32>(0.24, 0.12, 0.26), blot * 0.6) * (0.85 + 0.4 * stir) * tinge;
+        // Toxic: a deck of cloud in lime and green, blotted with purple.
+        let stir = fbm3(n * 2.1 + vec3<f32>(time * 0.004, 0.0, 0.0), min(octaves, 3), seed) - 0.5;
+        let band = sin((n.y + stir * 0.5) * 8.0 + f32(seed & 31u));
+        var col = mix(vec3<f32>(0.2, 0.42, 0.1), vec3<f32>(0.5, 0.66, 0.12), edge(-0.2, band, 0.03));
+        col = mix(col, vec3<f32>(0.76, 0.8, 0.3), edge(0.66, band, 0.03));
+        let blot = fbm3(n * 2.6 + vec3<f32>(9.0), 2, seed + 3u);
+        w.albedo = mix(col, vec3<f32>(0.46, 0.22, 0.56), edge(0.62, blot, 0.008)) * tinge;
         return w;
     }
 
     let h = world_height(n, seed, octaves);
-    // Fine grain in the ground, once it is near enough to see.
-    var grain = 1.0;
-    if (octaves >= 5) {
-        grain = 0.78 + 0.44 * fbm3(n * 23.0, 2, seed + 51u);
-    }
     w.land = 1.0;
     if (kind == 4u) {
-        // Lava: a black crust split by rivers of fire.
+        // Lava: a chocolate crust in steps, split by rivers of orange with yellow hearts.
         let crack = 1.0 - abs(2.0 * fbm3(n * 3.1 + vec3<f32>(3.0), min(octaves, 4), seed + 5u) - 1.0);
-        let fire = smoothstep(0.82, 0.93, crack + (0.5 - h) * 0.35);
-        w.albedo = mix(vec3<f32>(0.03, 0.027, 0.028), vec3<f32>(0.12, 0.075, 0.055), terrace(smoothstep(0.35, 0.7, h), 4.0)) * grain * tinge;
-        w.glow = mix(vec3<f32>(3.2, 0.4, 0.03), vec3<f32>(6.0, 2.0, 0.3), fire) * fire * (0.8 + 0.2 * sin(time * 0.7 + h * 40.0));
-        w.glow += vec3<f32>(0.5, 0.06, 0.0) * smoothstep(0.6, 0.86, crack + (0.5 - h) * 0.35);
+        let f = crack + (0.5 - h) * 0.35;
+        var col = mix(vec3<f32>(0.1, 0.055, 0.07), vec3<f32>(0.19, 0.1, 0.1), edge(0.47, h, 0.004));
+        col = mix(col, vec3<f32>(0.3, 0.16, 0.13), edge(0.58, h, 0.004));
+        w.albedo = mix(col, vec3<f32>(0.42, 0.09, 0.05), edge(0.88, f, 0.006)) * tinge;
+        let beat = 0.9 + 0.1 * sin(time * 0.7 + h * 12.0);
+        w.glow = (vec3<f32>(0.95, 0.26, 0.03) * edge(0.92, f, 0.006) + vec3<f32>(0.7, 0.5, 0.1) * edge(0.965, f, 0.006)) * beat;
         return w;
     }
     if (kind == 6u) {
-        // Barren: grey regolith, pocked, with bright rays round the newer craters.
+        // Barren: soft grey in steps, with round craters, each a dark floor in a pale rim.
         let pit = vnoise3(n * 8.0, seed + 3u);
-        let pit2 = vnoise3(n * 19.0, seed + 4u);
-        var col = mix(vec3<f32>(0.1, 0.097, 0.094), vec3<f32>(0.27, 0.26, 0.245), terrace(smoothstep(0.3, 0.7, h), 5.0));
-        col *= 1.0 - 0.45 * smoothstep(0.7, 0.76, pit) + 0.3 * smoothstep(0.64, 0.7, pit) * (1.0 - smoothstep(0.7, 0.72, pit));
-        col *= 1.0 - 0.3 * smoothstep(0.74, 0.78, pit2) + 0.15 * smoothstep(0.7, 0.74, pit2) * (1.0 - smoothstep(0.74, 0.76, pit2));
-        w.albedo = col * grain * tinge;
+        var col = mix(vec3<f32>(0.3, 0.29, 0.31), vec3<f32>(0.42, 0.4, 0.41), edge(0.46, h, 0.004));
+        col = mix(col, vec3<f32>(0.54, 0.52, 0.51), edge(0.56, h, 0.004));
+        col = mix(col, vec3<f32>(0.66, 0.64, 0.62), edge(0.66, pit, 0.004));
+        col = mix(col, vec3<f32>(0.22, 0.21, 0.24), edge(0.7, pit, 0.004));
+        w.albedo = col * tinge;
         return w;
     }
 
     let level = sea_level(sea);
     let t = h - level;
-    let e = terrace(clamp(t / 0.2, 0.0, 1.0), 6.0);
-    let shore = 1.0 - smoothstep(0.0, 0.008, abs(t));
     // How wet the land is, which with the latitude says what grows there.
     let damp = fbm3(n * 2.3 + vec3<f32>(5.0), 3, seed + 21u);
     var land: vec3<f32>;
-    var deep = vec3<f32>(0.005, 0.026, 0.085);
-    var shallow = vec3<f32>(0.016, 0.115, 0.16);
+    var deep = vec3<f32>(0.03, 0.12, 0.42);
+    var mid = vec3<f32>(0.05, 0.24, 0.56);
+    var shallow = vec3<f32>(0.12, 0.46, 0.64);
+    var foam = vec3<f32>(0.74, 0.88, 0.92);
     if (kind == 2u) {
-        // Desert: dunes, red rock and dark basalt; what little water there is lies in salt pans.
-        let dune = 0.5 + 0.5 * sin(h * 70.0 + n.y * 9.0);
-        land = mix(vec3<f32>(0.44, 0.29, 0.15), vec3<f32>(0.27, 0.125, 0.07), e);
-        land = mix(land, vec3<f32>(0.5, 0.36, 0.2), dune * 0.14 * (1.0 - e));
-        land = mix(land, vec3<f32>(0.12, 0.085, 0.07), smoothstep(0.58, 0.72, damp) * 0.7);
-        deep = vec3<f32>(0.5, 0.47, 0.41);
-        shallow = vec3<f32>(0.56, 0.5, 0.4);
+        // Desert: sand in steps up to terracotta mesas, striped with dunes; plum rock where
+        // it is damp; and salt pans the colour of cream in place of seas.
+        let dune = edge(0.0, sin(h * 70.0 + n.y * 9.0), 0.25);
+        land = mix(vec3<f32>(0.8, 0.56, 0.27), vec3<f32>(0.86, 0.64, 0.33), dune * (1.0 - edge(0.05, t, 0.004)));
+        land = mix(land, vec3<f32>(0.72, 0.4, 0.18), edge(0.05, t, 0.004));
+        land = mix(land, vec3<f32>(0.52, 0.24, 0.14), edge(0.1, t, 0.004));
+        land = mix(land, vec3<f32>(0.34, 0.17, 0.17), edge(0.66, damp, 0.008));
+        deep = vec3<f32>(0.78, 0.72, 0.58);
+        mid = vec3<f32>(0.84, 0.78, 0.64);
+        shallow = vec3<f32>(0.9, 0.85, 0.72);
+        foam = vec3<f32>(0.96, 0.93, 0.84);
         w.cover = 0.25;
     } else if (kind == 3u) {
-        // Frozen: sheet ice over rock and a dark sea.
-        let crack = 1.0 - smoothstep(0.0, 0.02, abs(fbm3(n * 4.0, 3, seed + 9u) - 0.5));
-        land = mix(vec3<f32>(0.5, 0.62, 0.74), vec3<f32>(0.8, 0.84, 0.88), e);
-        land = mix(land, vec3<f32>(0.2, 0.36, 0.56), crack * 0.55);
-        land = mix(land, vec3<f32>(0.2, 0.2, 0.21), smoothstep(0.62, 0.74, damp) * (1.0 - e) * 0.6);
-        deep = vec3<f32>(0.006, 0.03, 0.075);
-        shallow = vec3<f32>(0.05, 0.2, 0.3);
+        // Frozen: pale ice rising to snow, cracked in blue, slate where the rock shows, over
+        // a deep sea.
+        let crack = 1.0 - edge(0.012, abs(fbm3(n * 4.0, 3, seed + 9u) - 0.5), 0.004);
+        land = mix(vec3<f32>(0.46, 0.66, 0.86), vec3<f32>(0.72, 0.82, 0.92), edge(0.045, t, 0.004));
+        land = mix(land, vec3<f32>(0.26, 0.5, 0.82), crack * 0.8);
+        land = mix(land, vec3<f32>(0.32, 0.38, 0.54), edge(0.66, damp, 0.008) * (1.0 - edge(0.045, t, 0.004)));
+        deep = vec3<f32>(0.04, 0.14, 0.4);
+        mid = vec3<f32>(0.07, 0.26, 0.54);
+        shallow = vec3<f32>(0.2, 0.5, 0.7);
         w.cover = 0.45;
     } else {
-        // Terran and ocean worlds: forest and grass where it rains, sand where it does not,
-        // rock and snow in the heights, tundra and ice toward the poles.
-        let dry = 1.0 - damp;
-        let arid = smoothstep(0.6, 0.74, dry + 0.16 * (1.0 - min(abs(lat - 0.3) * 3.0, 1.0)));
-        land = mix(vec3<f32>(0.03, 0.078, 0.024), vec3<f32>(0.085, 0.12, 0.04), smoothstep(0.42, 0.64, dry));
-        land = mix(land, vec3<f32>(0.27, 0.195, 0.11), arid);
-        land = mix(land, vec3<f32>(0.13, 0.12, 0.09), smoothstep(0.58, 0.76, lat));
-        land = mix(land, vec3<f32>(0.16, 0.14, 0.125), smoothstep(0.45, 0.7, e));
-        land = mix(land, vec3<f32>(0.8, 0.83, 0.88), smoothstep(0.74, 0.88, e + lat * 0.3));
-        land = mix(vec3<f32>(0.4, 0.34, 0.22), land, smoothstep(0.0, 0.05, t / 0.2));
+        // Terran and ocean worlds: grass, forest where it rains and savanna where it does
+        // not, meadow on the hills, rock and snow above, tundra and ice toward the poles,
+        // and sand along every shore.
+        let arid = 1.0 - damp + 0.16 * (1.0 - min(abs(lat - 0.3) * 3.0, 1.0));
+        land = mix(vec3<f32>(0.24, 0.5, 0.11), vec3<f32>(0.1, 0.34, 0.13), edge(0.56, damp, 0.008));
+        land = mix(land, vec3<f32>(0.6, 0.62, 0.28), edge(0.66, arid, 0.008));
+        land = mix(land, vec3<f32>(0.42, 0.56, 0.16), edge(0.085, t, 0.004));
+        land = mix(land, vec3<f32>(0.46, 0.52, 0.36), edge(0.66, lat, 0.01));
+        land = mix(land, vec3<f32>(0.5, 0.4, 0.34), edge(0.14, t, 0.004));
+        land = mix(land, vec3<f32>(0.86, 0.9, 0.95), edge(0.18, t + lat * 0.04, 0.004));
+        land = mix(vec3<f32>(0.86, 0.72, 0.42), land, edge(0.008, t, 0.002));
         if (kind == 1u) {
-            shallow = vec3<f32>(0.02, 0.17, 0.2);
+            mid = vec3<f32>(0.04, 0.3, 0.56);
+            shallow = vec3<f32>(0.1, 0.56, 0.62);
         }
-        // Polar caps, ragged at the edge.
-        let cap = smoothstep(0.8, 0.86, lat + (h - 0.5) * 0.5);
-        land = mix(land, vec3<f32>(0.82, 0.85, 0.9), cap);
-        shallow = mix(shallow, vec3<f32>(0.72, 0.8, 0.86), cap);
-        deep = mix(deep, vec3<f32>(0.62, 0.72, 0.82), cap);
+        // Polar caps.
+        let cap = edge(0.83, lat + (h - 0.5) * 0.5, 0.006);
+        land = mix(land, vec3<f32>(0.86, 0.9, 0.95), cap);
+        shallow = mix(shallow, vec3<f32>(0.76, 0.85, 0.93), cap);
+        mid = mix(mid, vec3<f32>(0.76, 0.85, 0.93), cap);
+        deep = mix(deep, vec3<f32>(0.68, 0.79, 0.9), cap);
         w.cover = 0.62;
     }
-    let water = mix(shallow, deep, smoothstep(0.0, 0.045, -t));
-    let is_land = step(0.0, t);
-    w.albedo = mix(water, land * grain, is_land) * tinge;
-    w.albedo = mix(w.albedo, vec3<f32>(0.7, 0.76, 0.78), shore * 0.2 * step(0.02, sea));
+    // The sea in three steps of depth, with a line of foam where it meets the land.
+    var water = mix(deep, mid, edge(-0.075, t, 0.004));
+    water = mix(water, shallow, edge(-0.028, t, 0.004));
+    water = mix(water, foam, edge(-0.005, t, 0.0015) * step(0.02, sea));
+    let is_land = edge(0.0, t, 0.0015);
+    w.albedo = mix(water, land, is_land) * tinge;
     w.wet = (1.0 - is_land) * f32(kind <= 1u || kind == 3u);
     w.land = is_land;
     if (octaves >= 3) {
@@ -343,14 +356,16 @@ fn ring_density(u: f32, seed: u32) -> f32 {
     if (u <= 0.0 || u >= 1.0) {
         return 0.0;
     }
-    let f = 0.45 * ring_noise(u * 9.0, seed) + 0.3 * ring_noise(u * 37.0, seed + 1u) + 0.25 * ring_noise(u * 160.0, seed + 2u);
-    var d = clamp(f * 1.7 - 0.35, 0.0, 1.0);
-    // A dark division two thirds of the way out, and soft inner and outer edges.
+    // Seven plain bands, each as thick as chance made it, with a thin gap between each
+    // pair and one wide division.
+    let x = u * 7.0;
+    let f = fract(x);
+    let pick = f32(pcg(u32(i32(floor(x)) + 65536) + seed) & 0xffffu) / 65535.0;
+    var d = 0.4 + 0.28 * floor(pick * 3.0);
+    d *= mix(0.3, 1.0, smoothstep(0.0, 0.06, f) * smoothstep(1.0, 0.94, f));
     let gap = 0.55 + 0.15 * ring_noise(3.7, seed + 3u);
-    d *= smoothstep(0.012, 0.03, abs(u - gap));
-    d *= smoothstep(0.0, 0.06, u) * smoothstep(1.0, 0.9, u);
-    // The innermost ring is a faint haze.
-    d *= mix(0.35, 1.0, smoothstep(0.08, 0.2, u));
+    d *= smoothstep(0.02, 0.03, abs(u - gap));
+    d *= smoothstep(0.0, 0.015, u) * smoothstep(1.0, 0.985, u);
     return d;
 }
 
@@ -398,11 +413,10 @@ fn mesh(in: MeshInput) -> vec4<f32> {
     let same_side = sign(l.y) == sign(v.y);
     let incidence = abs(l.y);
     let forward = pow(max(dot(-v, l), 0.0), 6.0);
-    var bright = 0.25 + 0.75 * sqrt(incidence);
+    var bright = 0.55 + 0.45 * sqrt(incidence);
     if (!same_side) {
         bright = (1.0 - density) * 0.9 * (0.3 + 2.5 * forward);
     }
-    let grain = 0.85 + 0.3 * ring_noise(u * 420.0, seed + 9u);
-    let color = tint * grain * sunlight * bright * lit * 0.55;
+    let color = tint * sunlight * bright * lit * 0.9;
     return vec4<f32>(finish(color, cam_exposure(), in.position.xy), density * 0.92);
 }

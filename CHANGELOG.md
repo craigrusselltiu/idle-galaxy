@@ -3,6 +3,46 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## v0.7.0 - 2026-12-15
+
+### Added
+
+- Life in a working colony: chimney smoke, embers off fires, glints over Mines, Farms and
+  Reactors, and petals, fireflies, spray, dust, snow, embers or spores in the air by the kind
+  of world.
+- Celebrations: confetti, hearts and fireworks when a building is finished, salvage is
+  opened, a goal is met, a world is taken or the cluster is won.
+- Twinkling stars and shooting stars.
+- Sparkles in the interface: behind a building being carried, behind loot on its way to the
+  bank, and in a burst where something is built, queued or collected.
+
+### Changed
+
+- Colonies look like toy villages. Command, Mine, Farm, Reactor, Depot, Market and Barracks
+  are redrawn (a round keep with a tiled witch-hat roof, a timber headframe and cottage, a
+  glass garden with a windmill, a copper kiln, a red barn, market stalls, a lodge with tents
+  and a campfire), every building stands on a turf terrace walled in stone, and every model
+  takes a warmer palette.
+- Surfaces are plain colour, like painted toys. The plating, brushed metal, grime and stone
+  courses are gone; a tiled roof shows only its courses.
+- Warmer light: a peach horizon, softer shading, lamps that brighten at dusk, a warm cast and
+  a plum vignette on the finished picture.
+- The interface is redrawn: rounded cocoa panels with shadows and stitching, buttons that
+  rise under the pointer and sink when pressed, pill-shaped bars, round map markers, labels
+  in ordinary case, and Fredoka in place of Barlow Condensed. Deck tiles lift under the
+  pointer, notices bounce in, and the cards bob.
+- Planets are painted toys to match: flat colours in clean bands, rounded coasts, round
+  white clouds, a soft dusk-blue night side, candy-striped giants and banded rings. Lava
+  worlds are mostly crust with rivers through it, not a ball of fire.
+- Coasts are rounder, so the shoreline of a world in an older save has moved a little: a
+  building near the water may now stand in it. Lava worlds allow building slightly nearer
+  the rivers.
+- Icons are redrawn: solid, rounded little pictures in two or three shades of their colour
+  with a shadow under each (a gem, a leaf, a rocket, a sword, a house, a ringed world, a
+  chest, a skull), in place of thin line drawings. Troops are a little soldier, Attack a
+  sword, the map a ringed world.
+- The loading page matches.
+
 ## v0.6.0 - 2026-12-15
 
 ### Added

@@ -34,11 +34,10 @@ fn mesh(in: MeshInput) -> vec4<f32> {
     let same_side = sign(l.y) == sign(v.y);
     let incidence = abs(l.y);
     let forward = pow(max(dot(-v, l), 0.0), 6.0);
-    var bright = 0.25 + 0.75 * sqrt(incidence);
+    var bright = 0.55 + 0.45 * sqrt(incidence);
     if (!same_side) {
         bright = (1.0 - density) * 0.9 * (0.3 + 2.5 * forward);
     }
-    let grain = 0.85 + 0.3 * ring_noise(u * 420.0, seed + 9u);
-    let color = tint * grain * sunlight * bright * lit * 0.55;
+    let color = tint * sunlight * bright * lit * 0.9;
     return vec4<f32>(finish(color, cam_exposure(), in.position.xy), density * 0.92);
 }

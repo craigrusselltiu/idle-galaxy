@@ -7,7 +7,7 @@ Each is used under the license named, whose full text is at its source.
 
 | Name | License | Source |
 |---|---|---|
-| Barlow Condensed | SIL Open Font License 1.1 ([text](assets/fonts/BarlowCondensed-LICENSE.txt)) | <https://github.com/jpt/barlow> |
+| Fredoka | SIL Open Font License 1.1 ([text](assets/fonts/Fredoka-LICENSE.txt)) | <https://github.com/hafontia/Fredoka-One> |
 
 ## Rust crates compiled into the WebAssembly module
 
