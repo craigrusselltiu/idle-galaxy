@@ -288,6 +288,20 @@ def laser():
     return pan(s, 0)
 
 
+def drop():
+    """A building set down: a weighty thud, two smaller bounces after it and a breath of dust."""
+    t = t_axis(0.7)
+    out = np.zeros(t.size)
+    for at, gain, hz in [(0.0, 0.7, 84), (0.15, 0.3, 104), (0.26, 0.13, 124)]:
+        u = np.maximum(t - at, 0)
+        out += np.sin(2 * np.pi * (hz * np.exp(-u * 14) + 44) * u) * env(u, 0.002, 0.075) * gain * (t >= at)
+    dust = RNG.standard_normal(t.size)
+    for _ in range(2):
+        dust = np.convolve(dust, np.ones(14) / 14, mode="same")
+    dust *= env(t, 0.01, 0.13) * 0.5
+    return pan(out, 0) + np.stack([dust, np.roll(dust, 211)]) * 0.6
+
+
 def boom():
     """A thump with a tail of rubble."""
     t = t_axis(0.9)
@@ -338,7 +352,7 @@ def victory():
 
 if __name__ == "__main__":
     for name, make in [("claim", claim), ("collect", collect), ("build", build), ("discover", discover),
-                       ("refused", refused), ("ready", ready), ("laser", laser), ("boom", boom),
+                       ("refused", refused), ("ready", ready), ("laser", laser), ("boom", boom), ("drop", drop),
                        ("alarm", alarm), ("launch", launch), ("victory", victory)]:
         save(name, make())
     save("ambient_space", ambient_space(), quality=4)

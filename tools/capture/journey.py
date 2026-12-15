@@ -5,6 +5,7 @@
 A script is a JSON list of steps:
     ["point", x, y]        pointer at (x, y) in interface units (1920 x 1080 view)
     ["wheel", lines]       one wheel event
+    ["down"], ["up"]       press or let go of the left button, for a drag
     ["click"]              left button down and up
     ["key", "Enter"]       press and release a key
     ["type", "words"]      commit text, as a keyboard would
@@ -93,6 +94,9 @@ def main():
                 frames.append({"dt_us": 16667, "events": pending + [{"op": "button", "button": "left", "down": True}]})
                 pending = []
                 frames.append({"dt_us": 16667, "events": [{"op": "button", "button": "left", "down": False}]})
+            elif op in ("down", "up"):
+                frames.append({"dt_us": 16667, "events": pending + [{"op": "button", "button": "left", "down": op == "down"}]})
+                pending = []
             elif op == "key":
                 frames.append({"dt_us": 16667, "events": pending + [{"op": "key", "key": step[1], "down": True}]})
                 pending = []

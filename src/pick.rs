@@ -1,5 +1,5 @@
 //! What the pointer is over in the scene (a charted system, a star, a planet), and going there
-//! on a click.
+//! on a click. A click on the ground of the world in focus turns the camera to land there.
 
 use crate::cam::{Cam, View};
 use crate::universe::{Focus, Universe};
@@ -54,7 +54,13 @@ pub fn update(ctx: &mut Ctx) {
         (cam.drag_travel > 4.0, cam.focus)
     };
     let hover = ctx.world.res::<Picks>().hover;
-    if let (false, Some(to)) = (dragged, hover.filter(|to| *to != focus)) {
+    if dragged || ctx.world.res::<crate::hud::Hud>().placing.is_some() {
+        return;
+    }
+    if let Some(to) = hover.filter(|to| *to != focus) {
         go(ctx, to);
+    } else if let Some((_, on)) = ctx.world.res::<crate::base::Base>().ground.filter(|g| focus.kind == crate::universe::PLANET && g.0 == focus.planet) {
+        let mut uni = ctx.world.res_mut::<Universe>();
+        ctx.world.res_mut::<Cam>().look(fowlr::glam::DVec3::new(on[0] as f64, on[1] as f64, on[2] as f64), &mut uni, crate::universe::game_time());
     }
 }

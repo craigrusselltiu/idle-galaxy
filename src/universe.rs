@@ -55,6 +55,13 @@ pub struct Universe {
     pub sectors: HashMap<[i32; 3], Vec<Star>>,
     #[fowlr(skip)]
     pub systems: HashMap<StarId, System>,
+    /// Where the colony on a planet stands (src/state.rs), as a direction in its frame.
+    #[fowlr(skip)]
+    pub sites: HashMap<(StarId, u32), DVec3>,
+    /// Where on a world the player has turned the camera to land instead of at its colony's
+    /// heart: a direction in the planet's own frame. Forgotten on leaving the world.
+    #[fowlr(skip)]
+    pub looks: HashMap<(StarId, u32), DVec3>,
 }
 
 impl Universe {
@@ -102,11 +109,13 @@ impl Universe {
     /// The frame the camera's angles are measured in, as a rotation to the world: a system's
     /// orbital plane, or a planet's colony site with the ground flat and the site's up as y.
     pub fn frame(&mut self, f: &Focus, t: f64) -> DQuat {
+        let key = (f.star_id(), f.planet);
+        let site = self.looks.get(&key).or(self.sites.get(&key)).copied();
         match (f.kind, self.system(f.star_id())) {
             (STAR, Some(sys)) => sys.plane,
             (PLANET, Some(sys)) if (f.planet as usize) < sys.planets.len() => {
                 let i = f.planet as usize;
-                sys.planet_frame(i, t) * DQuat::from_rotation_arc(DVec3::Y, sys.site(i))
+                sys.planet_frame(i, t) * DQuat::from_rotation_arc(DVec3::Y, site.unwrap_or(sys.site(i)))
             }
             _ => DQuat::IDENTITY,
         }
@@ -122,7 +131,7 @@ impl Universe {
                 Some(sys) => sys.planets.last().map_or(0.0, |p| p.orbit_m * 2.5).max(sys.star.radius_m * 9.0),
                 None => 1.0e11,
             },
-            _ => self.radius(f) * 4.2,
+            _ => self.radius(f) * 3.0,
         }
     }
 

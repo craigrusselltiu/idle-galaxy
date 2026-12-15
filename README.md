@@ -3,24 +3,39 @@
 **Play: <https://craigrusselltiu.github.io/idle-galaxy/>**
 
 A real-time strategy game for the browser and the desktop. You start on one world in a
-cluster of thirty star systems. Build it up, raise troops and ships, raid your neighbours
-for what they have stockpiled, take their worlds, and finish by taking the three rival
-capitals. Your colonies keep producing while the game is closed.
+cluster of thirty star systems. Build it up, raise troops and ships, trade with the friendly
+factions, raid the hostile ones for what they have stockpiled, take their worlds, and finish
+by taking every hostile capital. Your colonies keep working while the game is closed, and
+what they made is waiting when you come back.
 
-![A colony under its shield, with its fleet in orbit](docs/idle-galaxy.jpg)
+![A colony under its own sky, with its fleet overhead](docs/idle-galaxy.jpg)
 
 It runs in any browser with WebGPU or WebGL 2. The game is saved in the browser's storage,
 so clearing the site's data starts a new game.
 
 ## How it plays
 
-1. **Build.** Mines, Biodomes, Skimmers and Reactors make ore, biomass, helium-3 and energy.
-   Command raises how far everything else can go.
+A short tutorial points at what to press next. It can be skipped.
+
+1. **Build.** Drag a building onto your world and let go: it goes wherever you put it, if
+   the ground suits (a Terran colony builds on dry land, an Ocean colony on open water).
+   Mines, Farms and Reactors make ore, food and energy. Command unlocks more buildings as it
+   rises; nothing is shown before you can use it.
 2. **Arm.** A Barracks trains troops and a Shipyard builds ships. Every kind of world has one
    building and one unit of its own, so what you can field depends on what you hold.
-3. **Raid.** Pick a world, pick Raid or Invade, choose who goes, launch. Fleets fight in
-   orbit, then troops land. Raids bring loot home; invasions keep the world.
-4. **Hold.** Rivals raid back. Turrets, Batteries, Shields and a Bastion keep what you built.
+3. **Trade.** Factions marked with a green trade mark are friendly: build a Market and send
+   Haulers to their ports for goods. Attack one and it turns hostile for good.
+4. **Raid.** Factions marked with a red skull are hostile. Pick a world, pick Raid or Invade,
+   choose who goes, launch. Fleets fight in orbit, then troops land. Raids bring loot home;
+   invasions keep the world.
+5. **Settle.** A Seeder founds a colony on an empty world, and you build it out the same way.
+6. **Hold.** Hostile factions raid back. Turrets, Batteries, Shields, a Bastion and four
+   special towers (Arc, Railgun, Frost, Repair) keep what you built.
+7. **Come back.** Away, your colonies work at half pace for up to a day and put by up to ten
+   times what your stores hold. While you watch a world of yours, salvage falls on it now and
+   then: click it for goods, a minute of doubled output, or a building finished at once.
+8. **Go again.** Capitals taken and worlds held earn stars. Leave for a new cluster and each
+   star adds 25% to all you make there, against stronger rivals.
 
 ## Controls
 
@@ -28,8 +43,9 @@ so clearing the site's data starts a new game.
 |---|---|
 | Left drag | Orbit |
 | Wheel | Zoom from the galaxy down to a colony |
-| Click | Go to a system or world |
-| Click a tile | Build, or queue a unit (`Shift`: five; right click: take one off) |
+| Click | Go to a system or world; on your world, look at that spot or open salvage |
+| Drag a building tile | Carry a new building onto the world and let go to build it there |
+| Click a tile | Upgrade, or queue a unit (`Shift`: five; right click: take one off) |
 | `1` `2` `3` | Build, Troops, Ships |
 | `H` / `Tab` | Home / next world of yours |
 | `M` | Cluster map |

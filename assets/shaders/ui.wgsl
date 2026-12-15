@@ -255,6 +255,24 @@ fn icon(i: u32, p: vec2<f32>) -> f32 {
             d = min(seg(p, vec2<f32>(0.5, -0.4), vec2<f32>(0.5, 0.2)), seg(p, vec2<f32>(0.5, 0.2), vec2<f32>(-0.5, 0.2)));
             d = min(d, seg(vec2<f32>(p.x, abs(p.y - 0.2)), vec2<f32>(-0.5, 0.0), vec2<f32>(-0.2, 0.3)));
         }
+        case 24u: {
+            // Hostile: a skull.
+            d = min(circle(p, vec2<f32>(0.0, 0.12), 0.56) + step(p.y, -0.2) * 9.0, seg(q, vec2<f32>(0.46, -0.2), vec2<f32>(0.3, -0.62)));
+            d = min(d, seg(q, vec2<f32>(0.3, -0.62), vec2<f32>(0.0, -0.62)));
+            d = min(d, seg(q, vec2<f32>(0.1, -0.62), vec2<f32>(0.1, -0.44)));
+            d = min(d, length(q - vec2<f32>(0.23, 0.12)) - 0.13);
+            d = min(d, seg(p, vec2<f32>(0.0, -0.1), vec2<f32>(0.0, -0.2)));
+        }
+        case 25u: {
+            // Trade: goods going one way and coming back the other.
+            d = min(seg(p, vec2<f32>(-0.56, 0.26), vec2<f32>(0.56, 0.26)), seg(vec2<f32>(p.x, abs(p.y - 0.26)), vec2<f32>(0.56, 0.0), vec2<f32>(0.3, 0.24)));
+            d = min(d, seg(p, vec2<f32>(-0.56, -0.26), vec2<f32>(0.56, -0.26)));
+            d = min(d, seg(vec2<f32>(p.x, abs(p.y + 0.26)), vec2<f32>(-0.56, 0.0), vec2<f32>(-0.3, 0.24)));
+        }
+        case 26u: {
+            // Here: a pointer.
+            d = min(seg(q, vec2<f32>(0.0, -0.6), vec2<f32>(0.42, 0.0)), seg(p, vec2<f32>(0.0, -0.6), vec2<f32>(0.0, 0.62)));
+        }
         default: {
             d = circle(p, vec2<f32>(0.0), 0.5);
         }

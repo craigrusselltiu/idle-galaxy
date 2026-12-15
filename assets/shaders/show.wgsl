@@ -1,4 +1,4 @@
-// Generated from shaders/final.wgsl by src/shaderpp.rs. Edit the source, not this file.
+// Generated from shaders/show.wgsl by src/shaderpp.rs. Edit the source, not this file.
 // ---- lib/noise.wgsl
 // Twin of crates/galaxy_core/src/noise.rs: the same values with the same f32 steps.
 // pcg(0) == 129708002u and pcg(1) == 2831084092u.
@@ -96,17 +96,39 @@ fn finish(hdr: vec3<f32>, exposure: f32, px: vec2<f32>) -> vec3<f32> {
     let d = (pixel_hash(px, 11u) + pixel_hash(px, 23u) - 1.0) / 255.0;
     return to_linear(clamp(mapped + vec3<f32>(d), vec3<f32>(0.0), vec3<f32>(1.0)));
 }
-// The final pass over the 3D picture. params[0]: y vignette, z grain, w time.
+// The finished 3D picture (src/post.rs): the scene, the glow of its lights over it, a
+// vignette and film grain. Down among a world's buildings the lens narrows its focus to a
+// band across the middle, so the colony looks like a model on a table. The interface draws
+// after it, untouched.
+// params: 0.x glow, y vignette, z grain, w time; 1.x how narrow the focus is (0 to 1),
+// 1.yz the widest blur across and down as fractions of the picture, 1.w the height of the
+// band in focus. image is the scene, image2 its glow.
 
-struct Params { rows: array<vec4<f32>, 4>, }
-@group(1) @binding(0) var<uniform> params: Params;
-@group(0) @binding(0) var image: texture_2d<f32>;
-@group(0) @binding(1) var image_sampler: sampler;
-
-fn material(in: MaterialInput) -> vec4<f32> {
-    let p = params.rows[0];
+fn mesh(in: MeshInput) -> vec4<f32> {
+    let p = fowlr_mesh.params[0];
+    let q = fowlr_mesh.params[1];
     let d = in.uv - 0.5;
-    let col = textureSample(image, image_sampler, in.uv).rgb;
+    var col = textureSampleLevel(image, image_sampler, in.uv, 0.0).rgb;
+    let soft = q.x * smoothstep(0.07, 0.46, abs(in.uv.y - q.w));
+    if (soft > 0.0) {
+        // A disc of samples on a spiral, turned from pixel to pixel; what is bright counts
+        // for more, as it does through a lens.
+        let turn = pixel_hash(in.position.xy, 5u) * 6.2832;
+        var sum = vec4<f32>(0.0);
+        for (var i = 0; i < 24; i++) {
+            let a = f32(i) * 2.39996 + turn;
+            let r = sqrt((f32(i) + 0.5) / 24.0) * soft;
+            let c = textureSampleLevel(image, image_sampler, in.uv + vec2<f32>(cos(a), sin(a)) * r * q.yz, 0.0).rgb;
+            let w = 1.0 + 6.0 * pow(max(c.r, max(c.g, c.b)), 4.0);
+            sum += vec4<f32>(c * w, w);
+        }
+        col = sum.rgb / sum.w;
+    }
+    // A model's colours: a little richer than life.
+    col = max(mix(vec3<f32>(dot(col, vec3<f32>(0.2126, 0.7152, 0.0722))), col, 1.0 + 0.22 * q.x), vec3<f32>(0.0));
+    let glow = textureSampleLevel(image2, image2_sampler, in.uv, 0.0).rgb;
+    // Light adds, and never past white.
+    col = vec3<f32>(1.0) - (vec3<f32>(1.0) - col) * (vec3<f32>(1.0) - min(glow * p.x, vec3<f32>(1.0)));
     let vignette = 1.0 - smoothstep(0.1, 0.85, dot(d, d) * 2.0) * p.y;
     var s = to_srgb(col * vignette);
     let grain = (pixel_hash(in.position.xy, u32(floor(p.w * 24.0))) - 0.5) * p.z * (1.0 - s * 0.6);

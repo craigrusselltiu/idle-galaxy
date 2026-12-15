@@ -27,9 +27,15 @@ enum Scene {
 
 /// The galaxy as seen from where you are, baked now and then and reused as the backdrop.
 pub const PANO: Layer = Layer(5);
-/// The 3D picture, drawn at the window's resolution.
+/// The depth of the colony nearest the eye as its sun sees it: the shadow map.
+pub const SHADOW: Layer = Layer(8);
+/// The 3D picture, drawn off screen at the window's resolution.
 pub const SCENE: Layer = Layer(10);
-/// The interface, drawn after the final pass so it stays crisp: plates, then models with
+/// What is bright in the picture, spread into a glow in three steps (src/post.rs).
+pub const GLOW: [Layer; 3] = [Layer(11), Layer(12), Layer(13)];
+/// The picture and its glow put together, on screen.
+pub const SHOW: Layer = Layer(15);
+/// The interface, drawn after all that so it stays crisp: plates, then models with
 /// text and controls over them, then tips, notices and dialogs.
 pub const BACK: Layer = Layer(20);
 pub const UI: Layer = Layer(30);
@@ -40,7 +46,12 @@ fn init(app: &mut App) {
     app.window_minimum(960, 540);
     app.linear_blending();
     app.layer(PANO, "pano", 1080.0);
+    app.layer(SHADOW, "shadow", 1080.0);
     app.layer(SCENE, "scene", 1080.0);
+    for (k, layer) in GLOW.into_iter().enumerate() {
+        app.layer(layer, ["glow-0", "glow-1", "glow-2"][k], 1080.0);
+    }
+    app.layer(SHOW, "show", 1080.0);
     app.layer(BACK, "back", 1080.0);
     app.layer(UI, "ui", 1080.0);
     app.layer(TOP, "top", 1080.0);
@@ -71,8 +82,10 @@ fn init(app: &mut App) {
 
 /// For captures and tests, once, as the game starts. `GALAXY_STAGE=1` gives the home world
 /// every building, a garrison and a full bank; `2` also sends its fleet at the nearest
-/// faction's world. `GALAXY_GOTO=galaxy|cluster|system|home|enemy[,distance factor]` and
+/// faction's world. `GALAXY_GOTO=galaxy|cluster|system|home|enemy|port[,distance factor]` and
 /// `GALAXY_CAM=yaw,pitch` place the camera. `GALAXY_PHOTO` hides the interface.
+/// `GALAXY_AWAY=seconds` is a return after that long, `GALAXY_SALVAGE=seconds` the wait for
+/// the next salvage, `GALAXY_SURGE=seconds` a surge under way, `GALAXY_STARS=count` stars carried.
 fn staging(ctx: &mut Ctx) {
     use galaxy_sim::*;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -85,9 +98,11 @@ fn staging(ctx: &mut Ctx) {
     let mut sim = world.res_mut::<state::Sim>();
     let game = sim.game.as_mut().unwrap();
     let home = game.map.home;
-    let enemy = game.colonies.iter().filter(|c| c.owner != PLAYER && c.owner != DRIFTERS).min_by(|a, b| game.map.distance(home.sys, a.id.sys).total_cmp(&game.map.distance(home.sys, b.id.sys))).map(|c| c.id);
+    let enemy = game.colonies.iter().filter(|c| c.owner != PLAYER && c.owner != DRIFTERS && c.owner != TRADERS).min_by(|a, b| game.map.distance(home.sys, a.id.sys).total_cmp(&game.map.distance(home.sys, b.id.sys))).map(|c| c.id);
+    let port = game.colonies.iter().filter(|c| c.owner != PLAYER && !game.hostile(c.owner)).min_by(|a, b| game.map.distance(home.sys, a.id.sys).total_cmp(&game.map.distance(home.sys, b.id.sys))).map(|c| c.id);
     if let Some(stage) = var("GALAXY_STAGE").and_then(|s| s.parse::<u32>().ok()) {
         game.bank = [game.storage(); RES];
+        game.tutorial = false;
         let c = game.colonies.iter_mut().find(|c| c.id == home).unwrap();
         for b in BUILDINGS.into_iter().filter(|b| b.fits(c.kind)) {
             c.levels[b as usize] = b.max_level().min(3);
@@ -104,7 +119,23 @@ fn staging(ctx: &mut Ctx) {
             }
         }
     }
+    if let Some(stars) = var("GALAXY_STARS").and_then(|s| s.parse().ok()) {
+        game.stars = stars;
+    }
+    if let Some(secs) = var("GALAXY_SALVAGE").and_then(|s| s.parse().ok()) {
+        game.salvage_in = secs;
+    }
+    if let Some(secs) = var("GALAXY_SURGE").and_then(|s| s.parse().ok()) {
+        game.surge = secs;
+    }
+    if let Some(secs) = var("GALAXY_AWAY").and_then(|s| s.parse().ok()) {
+        game.catch_up(secs);
+    }
     world.res_mut::<hud::Hud>().photo = var("GALAXY_PHOTO").is_some();
+    world.res_mut::<hud::Hud>().gallery = var("GALAXY_GALLERY").map(|s| {
+        let mut of = s.split(',');
+        (of.next().and_then(|p| p.parse().ok()).unwrap_or(0), of.next().and_then(|p| p.parse().ok()), of.next().and_then(|p| p.parse().ok()))
+    });
     let Some(spec) = var("GALAXY_GOTO") else { return };
     let (name, factor) = spec.split_once(',').map_or((spec.as_str(), 1.0), |(a, b)| (a, b.parse().unwrap_or(1.0)));
     let t = universe::game_time();
@@ -114,6 +145,7 @@ fn staging(ctx: &mut Ctx) {
         "cluster" => universe::Focus::point(uni.place(&sim.system_focus(0), t).galaxy()),
         "system" => sim.system_focus(home.sys as usize),
         "enemy" => sim.focus(enemy.unwrap_or(home)),
+        "port" => sim.focus(port.unwrap_or(home)),
         _ => sim.focus(home),
     };
     let mut cam = world.res_mut::<cam::Cam>();
@@ -164,7 +196,8 @@ fn render(ctx: &mut Ctx) {
         None if view.dist < 2.0 * galaxy_core::units::M_PER_KLY => base::far(ctx, &view),
         None => {}
     }
-    post::draw(ctx);
+    let tilt = ctx.world.res::<cam::Cam>().close();
+    post::draw(ctx, view.px, tilt);
     ctx.world.set(hud::Frame { view: Some(view) });
 }
 

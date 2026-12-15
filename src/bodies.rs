@@ -23,6 +23,9 @@ const RING_OUTER: f32 = 2.45;
 /// Meshes made once per run, and the neighbouring stars last gathered.
 #[derive(Component, Default)]
 pub struct Bodies {
+    /// How far the clouds have parted for a building in hand, 0 to 0.85.
+    #[fowlr(skip)]
+    pub clear: f32,
     #[fowlr(skip)]
     pub sphere: Mesh,
     #[fowlr(skip)]
@@ -187,6 +190,13 @@ fn draw_system(ctx: &mut Ctx, view: &View, exposure: f32, sys: System, focus: &F
             .collect();
         (index, owners)
     };
+    // The clouds part over a world while a building is being carried to its place.
+    let clear = {
+        let carrying = ctx.world.res::<hud::Hud>().placing.as_ref().is_some_and(|p| Some(p.at.sys as usize) == index);
+        let mut bodies = ctx.world.res_mut::<Bodies>();
+        bodies.clear += (carrying as u8 as f32 * 0.85 - bodies.clear) * (ctx.dt * 7.0).min(1.0);
+        bodies.clear.clamp(0.0, 0.85)
+    };
 
     // The nearest surface sets the near plane; down at a colony that is the ground below.
     let mut nearest = (star_rel.length() - sys.star.radius_m).max(1.0);
@@ -268,23 +278,28 @@ fn draw_system(ctx: &mut Ctx, view: &View, exposure: f32, sys: System, focus: &F
         let q = frame.inverse().as_quat();
         let on_screen = r / rel.length() as f32 * view.px_per_rad();
         let at = [rel.x as f32, rel.y as f32, rel.z as f32, r];
+        // An eye coming down to the ground passes under the clouds.
+        let under = 1.0 - galaxy_core::galaxy::smoothstep(0.1, 0.7, (rel.length() / p.radius_m - 1.0) as f32);
+        let clear = clear.max(under);
         let mut cmd = MeshCmd::new(sphere, gfx::placed(*rel, frame, p.radius_m));
         let mut m = Material::new(planet_shader);
         m.params[0] = at;
         m.params[1] = [q.x, q.y, q.z, q.w];
-        m.params[2] = [p.kind.index() as f32 + if p.rings { 16.0 } else { 0.0 }, (p.seed % 9973) as f32, p.sea, p.atmosphere];
+        m.params[2] = [p.kind.index() as f32 + if p.rings { 16.0 } else { 0.0 } + if owners[i].is_some() { 32.0 } else { 0.0 } + 0.9 * clear, (p.seed % 9973) as f32, p.sea, p.atmosphere];
         m.params[3] = [p.sky[0], p.sky[1], p.sky[2], on_screen];
         cmd.material = m;
         scene.meshes.push(cmd);
         if p.atmosphere > 0.02 {
-            let mut shell = MeshCmd::new(sphere, gfx::placed(*rel, DQuat::IDENTITY, p.radius_m * 1.16));
+            // Its far side is what is drawn, so the air is there from inside as well.
+            let mut shell = MeshCmd::new(sphere, gfx::placed(*rel, DQuat::IDENTITY, p.radius_m * 1.6));
             let mut m = Material::new(atmo_shader);
             m.params[0] = at;
             m.params[1] = [p.sky[0], p.sky[1], p.sky[2], p.atmosphere];
             shell.material = m;
             shell.blend = MeshBlend::Premultiplied;
             shell.depth_write = false;
-            shells.push(shell);
+            shell.cull = Cull::Front;
+            shells.push((rel.length(), shell));
         }
         if p.rings {
             let mut cmd = MeshCmd::new(ring_mesh, gfx::placed(*rel, frame, p.radius_m * RING_OUTER as f64));
@@ -307,8 +322,10 @@ fn draw_system(ctx: &mut Ctx, view: &View, exposure: f32, sys: System, focus: &F
             picks.push(Pick { focus: Focus::planet(sys.star.id, i), at, radius: on_screen.max(14.0) });
         }
     }
-    scene.meshes.extend(shells);
+    // The nearest world's air goes on last: from inside, its sky is in front of all the rest.
+    shells.sort_by(|a, b| b.0.total_cmp(&a.0));
     scene.meshes.extend(rings);
+    scene.meshes.extend(shells.into_iter().map(|s| s.1));
     ctx.draw.view3(scene);
 
     let orbit_mesh = ctx.host.make_mesh("ig/orbits", gfx::as_vertices(&verts), &indices);

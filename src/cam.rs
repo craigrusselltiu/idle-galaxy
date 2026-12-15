@@ -45,6 +45,10 @@ pub struct Cam {
     pub idle: f32,
     /// How hard the view is shaking, 0 to 1. Dies away by itself.
     pub shake: f32,
+    /// How far the view is still turned about its own line of sight after `look` changed which
+    /// way is up: it eases to nothing, so the horizon swings round instead of jumping.
+    pub roll: f32,
+    pub v_roll: f32,
     /// The system last looked at: where zooming in from the map lands.
     pub last_system: Focus,
 }
@@ -59,6 +63,8 @@ impl Default for Cam {
             pivot_v: 0.0,
             pivot_on: false,
             pivot_end: 0.0,
+            roll: 0.0,
+            v_roll: 0.0,
             yaw: 0.6,
             pitch: 0.62,
             ln_dist: ln,
@@ -148,7 +154,8 @@ fn min_ln_for(focus: &Focus, uni: &mut Universe) -> f64 {
         GALAXY => (6.0 * M_PER_KLY).ln(),
         POINT => (CLUSTER_VIEW * 0.3).ln(),
         STAR => (uni.arrival_distance(focus) * 0.4).ln(),
-        _ => (uni.radius(focus) * 0.2).ln(),
+        // Eight of a colony's units: one building fills the view.
+        _ => (uni.radius(focus) * crate::base::PAD * 0.8).ln(),
     }
 }
 
@@ -173,17 +180,76 @@ impl Cam {
         1.0 - smoothstep((radius * 0.75).ln() as f32, (radius * 2.6).ln() as f32, self.ln_dist as f32) as f64
     }
 
+    /// How much of its pitch the camera keeps: coming right down to the ground it swings
+    /// toward the horizon, so the closest view is across the colony with its sky behind.
+    pub fn lean(&self) -> f32 {
+        if self.focus.kind != PLANET {
+            return 1.0;
+        }
+        0.5 + 0.5 * smoothstep(self.min_ln as f32 + 0.1, self.min_ln as f32 + 1.3, self.ln_dist as f32)
+    }
+
+    /// How far down among a world's buildings the camera is, 0 to 1: what the finishing pass
+    /// narrows its focus by.
+    pub fn close(&self) -> f32 {
+        if self.focus.kind != PLANET {
+            return 0.0;
+        }
+        1.0 - smoothstep(self.min_ln as f32 + 0.9, self.min_ln as f32 + 2.3, self.ln_dist as f32)
+    }
+
+    /// The unit direction from the pivot to the eye, in the focus's frame.
+    fn out(&self) -> DVec3 {
+        orbit(self.yaw, self.pitch * self.lean())
+    }
+
     /// The pivot's place at time `t`.
     pub fn pivot(&self, uni: &mut Universe, t: f64) -> Place {
         let mut base = uni.place(&self.focus, t);
         if self.focus.kind == PLANET {
             let r = uni.radius(&self.focus);
-            base = base.plus(uni.frame(&self.focus, t) * DVec3::Y * (r * self.landing(r)));
+            // Right down, it looks at the buildings' middles, not their feet.
+            let lift = crate::base::PAD * 0.3 * (1.0 - self.lean() as f64);
+            base = base.plus(uni.frame(&self.focus, t) * DVec3::Y * (r * (self.landing(r) + lift)));
         }
         if self.pivot_on {
             base.plus(DVec3::from_array(self.pivot_dir) * self.pivot_ln.exp())
         } else {
             base
+        }
+    }
+
+    /// Turns the world in focus so that the camera lands on `dir` (a direction in the planet's
+    /// own frame) instead of where it did. The eye stays put and the pivot glides over.
+    pub fn look(&mut self, dir: DVec3, uni: &mut Universe, t: f64) {
+        if self.focus.kind != PLANET {
+            return;
+        }
+        let (old, from) = (self.pivot(uni, t), uni.frame(&self.focus, t));
+        uni.looks.insert((self.focus.star_id(), self.focus.planet), dir);
+        let into = uni.frame(&self.focus, t).inverse();
+        let turn = self.goal_yaw - self.yaw;
+        (self.yaw, self.pitch) = angles(into * (from * self.out()));
+        self.pitch /= self.lean();
+        self.goal_yaw = self.yaw + turn;
+        // Up was the old frame's; keep it on screen for now and let it ease round to the new.
+        let fwd = -(into.inverse() * self.out());
+        let across = |up: DVec3| (up - fwd * up.dot(fwd)).normalize_or_zero();
+        let (was, is) = (across(from * DVec3::Y), across(into.inverse() * DVec3::Y));
+        self.roll += fwd.dot(is.cross(was)).atan2(is.dot(was)) as f32;
+        // Then fly round to stand over the spot, turned so that what was up stays up.
+        let flat = into * was;
+        let flat = DVec3::new(-flat.x, 0.0, -flat.z).normalize_or(DVec3::Z);
+        let (over, _) = angles(flat * 0.62 + DVec3::Y * 0.78);
+        let tau = std::f32::consts::TAU;
+        self.goal_yaw = self.yaw + (over - self.yaw + tau * 0.5).rem_euclid(tau) - tau * 0.5;
+        self.goal_pitch = 0.9;
+        self.pivot_on = false;
+        let offset = old.minus(&self.pivot(uni, t));
+        let (len, snap) = (offset.length(), (uni.radius(&self.focus) * 0.002).max(1.0));
+        if len > snap {
+            self.pivot_dir = (offset / len).to_array();
+            (self.pivot_ln, self.pivot_v, self.pivot_end, self.pivot_on) = (len.ln(), 0.0, snap.ln(), true);
         }
     }
 
@@ -198,10 +264,11 @@ impl Cam {
             return;
         }
         let old = self.pivot(uni, t);
+        uni.looks.clear();
         // The same view, in the new focus's frame.
         let (from, into) = (uni.frame(&self.focus, t), uni.frame(&to, t).inverse());
         let turn = self.goal_yaw - self.yaw;
-        (self.yaw, self.pitch) = angles(into * (from * orbit(self.yaw, self.pitch)));
+        (self.yaw, self.pitch) = angles(into * (from * self.out()));
         self.goal_yaw = self.yaw + turn;
         self.focus = to;
         if to.kind >= STAR {
@@ -211,6 +278,7 @@ impl Cam {
         let offset = old.minus(&target);
         let len = offset.length();
         self.min_ln = min_ln_for(&to, uni);
+        self.pitch /= self.lean();
         let snap = (uni.radius(&to) * 0.002).max(1.0);
         if len > snap {
             self.pivot_dir = (offset / len).to_array();
@@ -255,16 +323,17 @@ pub fn update(ctx: &mut Ctx) {
     let cursor = ctx.cursor(UI);
     let busy = ctx.ui.busy();
     let scroll = if busy { 0.0 } else { ctx.input.scroll };
-    let held = ctx.input.mouse_down(Mouse::Left) && !busy;
+    // A building being carried takes the drag.
+    let held = ctx.input.mouse_down(Mouse::Left) && !busy && ctx.world.res::<crate::hud::Hud>().placing.is_none();
     let t = crate::universe::game_time();
     let world = ctx.world;
 
     let mut cam = world.res_mut::<Cam>();
     let mut uni = world.res_mut::<Universe>();
-    if world.res::<Sim>().fresh {
-        // A new game opens on the home world, coming in from the cluster.
+    if world.res::<Sim>().opened {
+        // A game opens on your world, coming in from the cluster.
         let sim = world.res::<Sim>();
-        let home = sim.focus(sim.game().map.home);
+        let home = sim.focus(sim.game().mine().next().map_or(sim.game().map.home, |c| c.id));
         *cam = Cam::default();
         let arrive = uni.arrival_distance(&home);
         cam.travel(home, Some(arrive), &mut uni, t);
@@ -324,7 +393,7 @@ pub fn update(ctx: &mut Ctx) {
 
     // Down at a colony the camera stays above the ground.
     let floor = match cam.focus.kind {
-        PLANET => -1.3 + 1.58 * cam.landing(uni.radius(&cam.focus)) as f32,
+        PLANET => -1.3 + 1.52 * cam.landing(uni.radius(&cam.focus)) as f32,
         _ => -1.5,
     };
     cam.goal_pitch = cam.goal_pitch.clamp(floor, 1.5);
@@ -335,6 +404,10 @@ pub fn update(ctx: &mut Ctx) {
         cam.goal_yaw += 0.03 * ease * dt as f32;
     }
     cam.shake = (cam.shake - dt as f32 * 1.8).max(0.0);
+    {
+        let Cam { roll, v_roll, .. } = &mut *cam;
+        spring32(roll, v_roll, 0.0, 4.5, dt);
+    }
 
     // Pivot glide: shrink its offset in log space, then let go.
     if cam.pivot_on {
@@ -367,11 +440,11 @@ pub fn view(ctx: &mut Ctx) -> View {
     let pivot = cam.pivot(&mut uni, t);
     let frame = uni.frame(&cam.focus, t);
     let d = cam.ln_dist.exp();
-    let mut offset = frame * orbit(cam.yaw, cam.pitch) * d;
+    let mut offset = frame * cam.out() * d;
     if cam.focus.kind == PLANET {
         // Never inside the planet, whatever the springs are doing.
         let centre = uni.place(&cam.focus, t).minus(&pivot);
-        let r = uni.radius(&cam.focus) * 1.02;
+        let r = uni.radius(&cam.focus) * 1.012;
         let from = offset - centre;
         if from.length() < r {
             offset = centre + from.normalize_or(frame * DVec3::Y) * r;
@@ -380,6 +453,8 @@ pub fn view(ctx: &mut Ctx) -> View {
     let fwd = (-offset).normalize().as_vec3();
     let right = fwd.cross((frame * DVec3::Y).as_vec3()).normalize_or(Vec3::X);
     let up = right.cross(fwd);
+    let (sin, cos) = cam.roll.sin_cos();
+    let (right, up) = (right * cos - up * sin, up * cos + right * sin);
     if cam.shake > 0.0 {
         let k = (cam.shake * cam.shake) as f64 * d * 0.012;
         let (a, b) = ((ctx.time * 61.0).sin() as f64, (ctx.time * 47.0 + 1.3).sin() as f64);

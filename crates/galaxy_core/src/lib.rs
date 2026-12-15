@@ -11,6 +11,7 @@ pub mod names;
 pub mod noise;
 pub mod star;
 pub mod system;
+pub mod terrain;
 pub mod units;
 
 /// The one seed the universe is grown from.

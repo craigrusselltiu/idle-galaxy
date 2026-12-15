@@ -8,5 +8,5 @@ pub mod game;
 pub mod map;
 
 pub use data::*;
-pub use game::{Battle, Colony, Event, Fleet, Game, Mission, Outcome, Phase, Work, GOALS};
+pub use game::{Battle, Colony, Event, Fleet, Game, Mission, Outcome, Phase, Prize, Salvage, Work, GOALS};
 pub use map::{Map, Pid, SysInfo};

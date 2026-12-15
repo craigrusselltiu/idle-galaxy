@@ -2,10 +2,11 @@
 //! universe's stars by the game's seed. The same seed charts the same cluster, so a saved game
 //! keeps only the seed and names places by their index here.
 
-use crate::data::{DRIFTERS, GAS_GIANT, TERRAN};
+use crate::data::{DRIFTERS, GAS_GIANT, TERRAN, TRADERS};
 use galaxy_core::hash::{hash, Rng};
 use galaxy_core::star::{sector_of, sector_stars, Star, StarClass, StarId};
 use galaxy_core::system::{self, PlanetKind};
+use galaxy_core::terrain;
 use galaxy_core::units::M_PER_LY;
 use galaxy_core::UNIVERSE_SEED;
 use glam::DVec3;
@@ -28,6 +29,11 @@ impl Pid {
 pub struct PlanetInfo {
     pub kind: u8,
     pub name: String,
+    /// What its ground is made from, as the planet shader is told.
+    pub seed: u32,
+    pub sea: f32,
+    /// Where a colony stands unless its founder chose: a direction in the planet's frame.
+    pub site: [f32; 3],
 }
 
 #[derive(Clone, Debug)]
@@ -129,6 +135,12 @@ impl Map {
         self.planet(p).map_or(TERRAN, |i| i.kind)
     }
 
+    /// Whether the ground at `spot` (a direction in the planet's frame) on world `p` will bear
+    /// a building.
+    pub fn bears(&self, p: Pid, spot: [f32; 3]) -> bool {
+        self.planet(p).is_some_and(|i| terrain::bears(i.kind, i.seed, i.sea, glam::Vec3::from(spot).normalize_or(glam::Vec3::Y)))
+    }
+
     pub fn planet_name(&self, p: Pid) -> &str {
         self.planet(p).map_or("", |i| i.name.as_str())
     }
@@ -172,7 +184,16 @@ fn info(star: &Star, home: DVec3) -> SysInfo {
         star: star.id,
         name: star.name.clone(),
         pos: d.to_array(),
-        planets: sys.planets.iter().map(|p| PlanetInfo { kind: kind_of(p.kind), name: p.name.clone() }).collect(),
+        planets: sys
+            .planets
+            .iter()
+            .enumerate()
+            .map(|(i, p)| {
+                let (kind, seed) = (kind_of(p.kind), terrain::shader_seed(p.seed));
+                let site = terrain::find(kind, seed, p.sea, sys.site(i).as_vec3()).to_array();
+                PlanetInfo { kind, name: p.name.clone(), seed, sea: p.sea, site }
+            })
+            .collect(),
         owner: None,
         capital: false,
         tier: 0,
@@ -219,7 +240,12 @@ fn assign(systems: &mut [SysInfo], seed: u64) {
             continue;
         }
         if i <= 4 {
-            systems[i].owner = matches!(i, 2 | 4).then_some(DRIFTERS);
+            // A camp to raid and a port to trade with, both close by.
+            systems[i].owner = match i {
+                2 => Some(DRIFTERS),
+                4 => Some(TRADERS),
+                _ => None,
+            };
             systems[i].tier = if i == 2 { 1 } else { 2 };
             continue;
         }
@@ -228,7 +254,7 @@ fn assign(systems: &mut [SysInfo], seed: u64) {
             continue;
         }
         if roll < 36 {
-            systems[i].owner = Some(DRIFTERS);
+            systems[i].owner = Some(if roll % 2 == 0 { DRIFTERS } else { TRADERS });
             systems[i].tier = 2 + (roll % 2) as u8;
             continue;
         }
@@ -270,6 +296,8 @@ mod tests {
             assert!(map.systems[0].owner.is_none());
             // Something weak to raid and somewhere empty to settle, both close by.
             assert!(map.systems[1..5].iter().any(|s| s.owner == Some(DRIFTERS)));
+            assert!(map.systems[1..5].iter().any(|s| s.owner == Some(TRADERS)));
+            assert!(map.bears(map.home, map.planet(map.home).unwrap().site), "seed {seed}: home stands on land");
             assert!(map.systems[1..5].iter().any(|s| s.owner.is_none()));
         }
     }

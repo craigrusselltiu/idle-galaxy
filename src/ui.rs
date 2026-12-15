@@ -8,18 +8,26 @@ use fowlr::{Hit, Ui};
 pub const TEXT: Color = Color::rgb(0.91, 0.93, 0.96);
 pub const DIM: Color = Color::rgb(0.58, 0.63, 0.69);
 pub const FAINT: Color = Color::rgb(0.36, 0.41, 0.47);
-pub const ACCENT: Color = Color::rgb(0.25, 0.92, 0.78);
+pub const ACCENT: Color = Color::rgb(0.42, 0.74, 1.0);
+pub const GOOD: Color = Color::rgb(0.45, 0.86, 0.56);
 pub const WARN: Color = Color::rgb(1.0, 0.72, 0.3);
+/// Windfalls: salvage, a surge, stars.
+pub const GOLD: Color = Color::rgb(1.0, 0.82, 0.32);
 pub const BAD: Color = Color::rgb(1.0, 0.36, 0.39);
-pub const PLATE: Color = Color::rgba(0.035, 0.05, 0.075, 0.9);
-pub const RAISED: Color = Color::rgba(0.075, 0.1, 0.14, 0.96);
-pub const LIT: Color = Color::rgba(0.12, 0.17, 0.23, 0.98);
+pub const PLATE: Color = Color::rgba(0.04, 0.048, 0.06, 0.92);
+pub const RAISED: Color = Color::rgba(0.08, 0.095, 0.115, 0.96);
+pub const LIT: Color = Color::rgba(0.13, 0.16, 0.2, 0.98);
 pub const LINE: Color = Color::rgba(1.0, 1.0, 1.0, 0.1);
-/// Ore, biomass, helium-3, energy.
-pub const RES: [Color; 4] = [Color::rgb(0.91, 0.64, 0.36), Color::rgb(0.53, 0.85, 0.42), Color::rgb(0.49, 0.77, 1.0), Color::rgb(1.0, 0.86, 0.37)];
+/// Ore, food, energy.
+pub const RES: [Color; 3] = [Color::rgb(0.87, 0.63, 0.42), Color::rgb(0.55, 0.83, 0.45), Color::rgb(0.99, 0.83, 0.38)];
+/// Their icons.
+pub const RES_ICON: [u32; 3] = [0, 1, 3];
 
-/// Icon numbers in `shaders/ui.wgsl`; the first four are the resources, in order.
+/// Icon numbers in `shaders/ui.wgsl`.
 pub mod icons {
+    pub const SKULL: u32 = 24;
+    pub const TRADE: u32 = 25;
+    pub const POINT: u32 = 26;
     pub const TROOPS: u32 = 4;
     pub const SHIPS: u32 = 5;
     pub const SHIELD: u32 = 6;
@@ -108,7 +116,9 @@ pub fn label(ctx: &mut Ctx, layer: Layer, x: f32, y: f32, size: f32, color: Colo
 
 pub fn width(ctx: &mut Ctx, layer: Layer, size: f32, bold: bool, s: &str) -> f32 {
     let f = font(ctx, bold);
-    ctx.text_size(layer, &fowlr::TextBlock::new(s, f, size, Color::WHITE), f32::INFINITY).x
+    // Plain text draws wider than a shaped block measures by the layer's scale (seen at 1600
+    // by 900, where the scale is 0.83), so the measure is put right here.
+    ctx.text_size(layer, &fowlr::TextBlock::new(s, f, size, Color::WHITE), f32::INFINITY).x / ctx.input.text_scale(layer)
 }
 
 /// Covers a rectangle so the scene under it is not hovered or clicked.

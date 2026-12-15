@@ -130,8 +130,8 @@ fn finish(hdr: vec3<f32>, exposure: f32, px: vec2<f32>) -> vec3<f32> {
     return to_linear(clamp(mapped + vec3<f32>(d), vec3<f32>(0.0), vec3<f32>(1.0)));
 }
 // A colony's shield: a dome of light cells that flares where it is struck.
-// params: 0 colour and strength (0 to 1), 1 flare (0 to 1), time, centre height (uv.y of the
-// rim), spare.
+// params: 0 colour and strength (0 to 1), 1 flare (0 to 1), time, how far outside the dome the
+// eye is (0 inside, 1 well clear).
 
 fn mesh(in: MeshInput) -> vec4<f32> {
     let p0 = fowlr_mesh.params[0];
@@ -148,7 +148,7 @@ fn mesh(in: MeshInput) -> vec4<f32> {
     let cell = abs(fract(g) - 0.5);
     let lines = smoothstep(0.42, 0.5, max(cell.x, cell.y));
     let sweep = 0.5 + 0.5 * sin(in.uv.y * 40.0 - p1.y * 2.0);
-    let a = (rim * 0.55 + lines * (0.1 + 0.12 * sweep) + 0.02) * (0.35 + 0.65 * p0.w) + p1.x * (0.25 + lines * 0.6);
+    let a = (rim * (0.25 + 0.3 * p1.z) + lines * (0.1 + 0.12 * sweep) * (0.15 + 0.85 * p1.z) + 0.02) * (0.35 + 0.65 * p0.w) * (0.4 + 0.6 * p1.z) * 0.22 + p1.x * (0.25 + lines * 0.6);
     let light = p0.rgb * a * 2.2;
     return vec4<f32>(vec3<f32>(1.0) - exp(-light * cam_exposure()), 0.0);
 }

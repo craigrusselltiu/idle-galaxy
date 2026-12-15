@@ -1,38 +1,127 @@
-//! Little low-poly models of every building, troop and ship, put together from boxes, prisms
-//! and balls. Faces are flat shaded. A vertex is the twelve floats of a Fowlr `MeshVertex`;
-//! its colour's alpha tells `shaders/model.wgsl` what the face is made of (1 plain, 0.75 the
-//! owner's colour, 0.5 glowing, 0.25 glowing in the owner's colour) and `uv.y` is its height
-//! from 0 to 1, which construction rises along.
+//! Models of every building, troop and ship, put together in code from bevelled blocks, turned
+//! profiles, lofted hulls, lattice girders, pipes and panes. A model is a handful of parts:
+//! its surfaces, its glass, its light (halos and exhaust, drawn added over the rest), and
+//! whatever turns on it, each of those a part of its own that the game spins.
 //!
-//! Models stand on y = 0 and are a unit or two across; ships fly nose first along +z.
+//! A vertex is the twelve floats of a Fowlr `MeshVertex`, read by `shaders/model.wgsl`. `uv`
+//! is where the vertex lies on its face in the model's own units, for the texture. The colour
+//! holds four numbers: its paint, packed into one (seven bits a channel, see `pack`); its
+//! height in the model from 0 to 1, which construction rises along, or for light how strong
+//! it is there; what the face is (whole part: 0 plain, 1 the owner's colour, 2 glowing,
+//! 3 glowing in the owner's colour; fraction: how glossy); and what it is made of (0 paint,
+//! 1 metal, 2 concrete, 3 glass, 4 living things; fraction: how shaded by the ground it stands
+//! on), or for a glowing face how its light plays
+//! (whole part: 0 steady, 1 breathing, 2 blinking, 3 running; fraction: where in the cycle).
+//!
+//! Models stand on y = 0 and are a few units across; ships fly nose first along +z.
 
-use glam::{Mat4, Vec3};
-use std::f32::consts::{FRAC_PI_2, TAU};
+use glam::{Mat3, Mat4, Quat, Vec3};
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
+
+mod buildings;
+mod specials;
+mod units;
 
 pub type Mesh = (Vec<[f32; 12]>, Vec<u32>);
 
-const HULL: u32 = 0xC9D2DC;
-const STEEL: u32 = 0x8E9AA8;
-const IRON: u32 = 0x4A5562;
-const DARK: u32 = 0x262C35;
-const CONCRETE: u32 = 0x6E7781;
-const GLASS: u32 = 0x8FD8EA;
-const LEAF: u32 = 0x58B368;
-const RUST: u32 = 0xB5623C;
-const HAZARD: u32 = 0xE8B339;
-const SAND: u32 = 0xD9B98A;
-const ICE: u32 = 0xDDF1FA;
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Skin {
+    Solid,
+    /// Seen through.
+    Glass,
+    /// Light, added over what is behind it.
+    Glow,
+}
+
+pub struct Part {
+    pub mesh: Mesh,
+    pub skin: Skin,
+    /// The part turns about `axis` through `pivot`: `rate` radians a second, or when `swing`
+    /// is not zero, back and forth by `swing` radians.
+    pub pivot: [f32; 3],
+    pub axis: [f32; 3],
+    pub rate: f32,
+    pub swing: f32,
+}
+
+pub type Model = Vec<Part>;
+
+const HULL: u32 = 0xB4B8BA;
+const BONE: u32 = 0xD2CCBD;
+const STEEL: u32 = 0x808890;
+const IRON: u32 = 0x454B53;
+const OLIVE: u32 = 0x565F49;
+const DARK: u32 = 0x202328;
+const CONCRETE: u32 = 0x77797A;
+const SLATE: u32 = 0x3C4046;
+const GLASS: u32 = 0x8FC6D6;
+const NAVY: u32 = 0x17233B;
+const LEAF: u32 = 0x4F9655;
+const MOSS: u32 = 0x2D6840;
+const WOOD: u32 = 0x5C4330;
+const RUST: u32 = 0x99573A;
+const HAZARD: u32 = 0xCF9A2B;
+const GOLD: u32 = 0xC4963C;
+const SAND: u32 = 0xC8AD84;
+const ICE: u32 = 0xD0E4EE;
+const TEAL: u32 = 0x3B6670;
+const CHITIN: u32 = 0x55475F;
 const WARM: u32 = 0xFFB347;
 const CYAN: u32 = 0x6FE6FF;
 const ACID: u32 = 0x9BE564;
 const VIOLET: u32 = 0xB48CFF;
 const LAVA: u32 = 0xFF6A2B;
+const RED: u32 = 0xFF4A3A;
+const GREEN: u32 = 0x5CFF8A;
+const WHITE: u32 = 0xFFFFFF;
 
-struct Build {
-    v: Vec<[f32; 12]>,
-    i: Vec<u32>,
+/// How a light plays: add where in its cycle (0 to 0.95) it starts.
+const STEADY: f32 = 0.0;
+const BREATHE: f32 = 1.0;
+const BLINK: f32 = 2.0;
+const RUN: f32 = 3.0;
+
+#[derive(Default)]
+struct Group {
+    /// Surfaces, glass and light.
+    skins: [Mesh; 3],
+    pivot: Vec3,
+    axis: Vec3,
+    rate: f32,
+    swing: f32,
+}
+
+struct Kit {
+    groups: Vec<Group>,
+    /// The group and skin being added to.
+    g: usize,
+    s: usize,
     m: Mat4,
+    normals: Mat3,
+    mirrored: bool,
     c: [f32; 4],
+    /// uv.x of what follows.
+    x: f32,
+    /// How far corners of blocks are cut back.
+    bevel: f32,
+    /// How far flat faces differ in shade from one to the next, for plated hulls.
+    vary: f32,
+    /// What what follows is made of, for its texture.
+    surf: f32,
+    /// The axis the face being made is flattened along for its texture.
+    flat: usize,
+}
+
+/// A colour in one float: seven bits a channel of its square root.
+fn pack(c: [f32; 4]) -> f32 {
+    let q = |v: f32| (v.clamp(0.0, 1.0).sqrt() * 127.0).round();
+    q(c[0]) + q(c[1]) * 128.0 + q(c[2]) * 16384.0
+}
+
+/// The axis a face with normal `n` is most square to.
+fn flat(n: Vec3) -> usize {
+    let a = n.abs();
+    if a.x > a.y && a.x > a.z { 0 } else if a.y > a.z { 1 } else { 2 }
 }
 
 fn linear(hex: u32) -> [f32; 3] {
@@ -45,141 +134,6 @@ fn linear(hex: u32) -> [f32; 3] {
 
 fn v(x: f32, y: f32, z: f32) -> Vec3 {
     Vec3::new(x, y, z)
-}
-
-impl Build {
-    fn new() -> Build {
-        Build { v: Vec::new(), i: Vec::new(), m: Mat4::IDENTITY, c: [1.0; 4] }
-    }
-
-    fn paint(&mut self, hex: u32) {
-        let c = linear(hex);
-        self.c = [c[0], c[1], c[2], 1.0];
-    }
-
-    fn glow(&mut self, hex: u32) {
-        let c = linear(hex);
-        self.c = [c[0], c[1], c[2], 0.5];
-    }
-
-    /// The owner's colour, at brightness `k`.
-    fn team(&mut self, k: f32) {
-        self.c = [k, k, k, 0.75];
-    }
-
-    fn team_glow(&mut self) {
-        self.c = [1.0, 1.0, 1.0, 0.25];
-    }
-
-    /// Places what follows.
-    fn at(&mut self, m: Mat4) {
-        self.m = m;
-    }
-
-    fn home(&mut self) {
-        self.m = Mat4::IDENTITY;
-    }
-
-    /// A flat polygon, turned to face away from `inside`.
-    fn face(&mut self, pts: &[Vec3], inside: Vec3) {
-        let n = pts.len();
-        // Newell's method: sound even when corners coincide (a pyramid's tip).
-        let mut normal = Vec3::ZERO;
-        let mut centre = Vec3::ZERO;
-        for k in 0..n {
-            let (a, b) = (pts[k], pts[(k + 1) % n]);
-            normal += v((a.y - b.y) * (a.z + b.z), (a.z - b.z) * (a.x + b.x), (a.x - b.x) * (a.y + b.y));
-            centre += a / n as f32;
-        }
-        if normal.length_squared() < 1e-12 {
-            return;
-        }
-        let flip = normal.dot(centre - inside) < 0.0;
-        let normal = self.m.transform_vector3(if flip { -normal } else { normal }).normalize();
-        let base = self.v.len() as u32;
-        for k in 0..n {
-            let p = self.m.transform_point3(pts[if flip { n - 1 - k } else { k }]);
-            self.v.push([p.x, p.y, p.z, normal.x, normal.y, normal.z, 0.0, 0.0, self.c[0], self.c[1], self.c[2], self.c[3]]);
-        }
-        for k in 1..n as u32 - 1 {
-            self.i.extend_from_slice(&[base, base + k, base + k + 1]);
-        }
-    }
-
-    /// A six-sided solid from two rings of four corners.
-    fn hexa(&mut self, a: [Vec3; 4], b: [Vec3; 4]) {
-        let inside = (a.iter().sum::<Vec3>() + b.iter().sum::<Vec3>()) / 8.0;
-        self.face(&a, inside);
-        self.face(&b, inside);
-        for k in 0..4 {
-            let j = (k + 1) % 4;
-            self.face(&[a[k], a[j], b[j], b[k]], inside);
-        }
-    }
-
-    /// A box standing on (x, y, z), its top scaled by (tx, tz).
-    fn taper(&mut self, x: f32, y: f32, z: f32, w: f32, h: f32, d: f32, tx: f32, tz: f32) {
-        let ring = |y: f32, w: f32, d: f32| [v(x - w, y, z - d), v(x + w, y, z - d), v(x + w, y, z + d), v(x - w, y, z + d)];
-        self.hexa(ring(y, w * 0.5, d * 0.5), ring(y + h, w * 0.5 * tx, d * 0.5 * tz));
-    }
-
-    fn slab(&mut self, x: f32, y: f32, z: f32, w: f32, h: f32, d: f32) {
-        self.taper(x, y, z, w, h, d, 1.0, 1.0);
-    }
-
-    /// A box centred on (x, y) running forward from z, its far end scaled by (tx, ty).
-    fn zbox(&mut self, x: f32, y: f32, z: f32, w: f32, h: f32, len: f32, tx: f32, ty: f32) {
-        let ring = |z: f32, w: f32, h: f32| [v(x - w, y - h, z), v(x + w, y - h, z), v(x + w, y + h, z), v(x - w, y + h, z)];
-        self.hexa(ring(z, w * 0.5, h * 0.5), ring(z + len, w * 0.5 * tx, h * 0.5 * ty));
-    }
-
-    /// An n-sided prism standing on (x, y, z), radius `r0` at the foot and `r1` at the top.
-    fn prism(&mut self, x: f32, y: f32, z: f32, r0: f32, r1: f32, h: f32, n: u32) {
-        let ring = |y: f32, r: f32| -> Vec<Vec3> {
-            (0..n).map(|k| { let a = (k as f32 + 0.5) / n as f32 * TAU; v(x + r * a.cos(), y, z + r * a.sin()) }).collect()
-        };
-        let (a, b) = (ring(y, r0), ring(y + h, r1));
-        let inside = v(x, y + h * 0.5, z);
-        self.face(&a, inside);
-        self.face(&b, inside);
-        for k in 0..n as usize {
-            let j = (k + 1) % n as usize;
-            self.face(&[a[k], a[j], b[j], b[k]], inside);
-        }
-    }
-
-    /// A flat ring facing up.
-    fn annulus(&mut self, y: f32, r0: f32, r1: f32, n: u32) {
-        for k in 0..n {
-            let (a, b) = (k as f32 / n as f32 * TAU, (k + 1) as f32 / n as f32 * TAU);
-            let p = |r: f32, a: f32| v(r * a.cos(), y, r * a.sin());
-            self.face(&[p(r0, a), p(r1, a), p(r1, b), p(r0, b)], v(0.0, y - 1.0, 0.0));
-        }
-    }
-
-    /// An ellipsoid about (x, y, z) with `n` sides; `cut` of it is left off the bottom (0.5
-    /// leaves a dome).
-    fn ball(&mut self, x: f32, y: f32, z: f32, rx: f32, ry: f32, rz: f32, n: u32, cut: f32) {
-        let lat = (n / 2).max(3);
-        let at = |i: u32, j: u32| {
-            let theta = std::f32::consts::PI * (1.0 - cut) * j as f32 / lat as f32;
-            let phi = TAU * i as f32 / n as f32;
-            v(x + rx * theta.sin() * phi.cos(), y + ry * theta.cos(), z + rz * theta.sin() * phi.sin())
-        };
-        for j in 0..lat {
-            for i in 0..n {
-                self.face(&[at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)], v(x, y, z));
-            }
-        }
-    }
-
-    fn done(mut self) -> Mesh {
-        let (lo, hi) = self.v.iter().fold((f32::MAX, f32::MIN), |(lo, hi), p| (lo.min(p[1]), hi.max(p[1])));
-        for p in &mut self.v {
-            p[7] = (p[1] - lo) / (hi - lo).max(1e-6);
-        }
-        (self.v, self.i)
-    }
 }
 
 fn turn(k: u32, of: u32) -> Mat4 {
@@ -195,757 +149,661 @@ fn forward() -> Mat4 {
     Mat4::from_rotation_x(FRAC_PI_2)
 }
 
+/// Lays what follows along -z instead of +y.
+fn backward() -> Mat4 {
+    Mat4::from_rotation_x(-FRAC_PI_2)
+}
+
+/// The other side of a model that is the same left and right.
+fn mirror() -> Mat4 {
+    Mat4::from_scale(v(-1.0, 1.0, 1.0))
+}
+
+impl Kit {
+    fn new() -> Kit {
+        Kit { groups: vec![Group::default()], g: 0, s: 0, m: Mat4::IDENTITY, normals: Mat3::IDENTITY, mirrored: false, c: [1.0; 4], x: 0.0, bevel: 0.03, vary: 0.0, surf: 0.0, flat: 1 }
+    }
+
+    fn colour(&mut self, hex: u32, flag: f32, x: f32, skin: usize, surf: f32) {
+        let c = linear(hex);
+        self.c = [c[0], c[1], c[2], flag];
+        self.x = x;
+        self.s = skin;
+        self.surf = surf;
+    }
+
+    /// Matt paint.
+    fn paint(&mut self, hex: u32) {
+        let surf = match hex {
+            CONCRETE | SLATE => 2.0,
+            LEAF | MOSS | WOOD => 4.0,
+            _ => 0.0,
+        };
+        self.colour(hex, 1.0, 0.18, 0, surf);
+    }
+
+    /// Bare or polished metal.
+    fn metal(&mut self, hex: u32) {
+        self.colour(hex, 1.0, 0.62, 0, 1.0);
+    }
+
+    /// A pane that shines but is not seen through.
+    fn gloss(&mut self, hex: u32) {
+        self.colour(hex, 1.0, 0.96, 0, 3.0);
+    }
+
+    /// Glass that is seen through.
+    fn glass(&mut self, hex: u32) {
+        self.colour(hex, 1.0, 0.96, 1, 3.0);
+    }
+
+    /// The owner's colour, at brightness `k`.
+    fn team(&mut self, k: f32) {
+        self.c = [k, k, k, 0.75];
+        self.x = 0.45;
+        self.s = 0;
+        self.surf = 0.0;
+    }
+
+    /// A face that gives light, playing as `play` says.
+    fn glow(&mut self, hex: u32, play: f32) {
+        self.colour(hex, 0.5, play + 0.02, 0, 0.0);
+    }
+
+    fn team_glow(&mut self, play: f32) {
+        self.c = [1.0, 1.0, 1.0, 0.25];
+        self.x = play + 0.02;
+        self.s = 0;
+    }
+
+    /// Places what follows.
+    fn at(&mut self, m: Mat4) {
+        self.m = m;
+        self.normals = Mat3::from_mat4(m).inverse().transpose();
+        self.mirrored = m.determinant() < 0.0;
+    }
+
+    /// Builds `f` moved by `m` from where things are being placed now.
+    fn with(&mut self, m: Mat4, f: impl FnOnce(&mut Kit)) {
+        let keep = self.m;
+        self.at(keep * m);
+        f(self);
+        self.at(keep);
+    }
+
+    /// Builds `f` on both sides of the model.
+    fn both(&mut self, f: impl Fn(&mut Kit)) {
+        f(self);
+        self.with(mirror(), f);
+    }
+
+    /// Builds `f` `n` times round the upright axis.
+    fn round(&mut self, n: u32, f: impl Fn(&mut Kit, u32)) {
+        for k in 0..n {
+            self.with(turn(k, n), |m| f(m, k));
+        }
+    }
+
+    /// What follows turns about `axis` through `pivot` (see `Part`), until `still`.
+    fn turning(&mut self, pivot: Vec3, axis: Vec3, rate: f32, swing: f32) {
+        let (pivot, axis) = (self.m.transform_point3(pivot), self.m.transform_vector3(axis).normalize());
+        self.groups.push(Group { pivot, axis, rate, swing, ..Group::default() });
+        self.g = self.groups.len() - 1;
+    }
+
+    fn still(&mut self) {
+        self.g = 0;
+    }
+
+    fn vert(&mut self, p: Vec3, n: Vec3, k: f32) -> u32 {
+        let p = self.m.transform_point3(p);
+        let n = (self.normals * n).normalize_or(Vec3::Y);
+        let (tu, tv) = match self.flat {
+            0 => (p.z, p.y),
+            1 => (p.x, p.z),
+            _ => (p.x, p.y),
+        };
+        // A lit face says how its light plays where another says what it is made of.
+        let what = ((1.0 - self.c[3]) * 4.0).round();
+        let (code, last) = if what >= 2.0 { (what, self.x) } else { (what + self.x.min(0.99), self.surf + 0.05) };
+        let buf = &mut self.groups[self.g].skins[self.s].0;
+        buf.push([p.x, p.y, p.z, n.x, n.y, n.z, tu, tv, pack(self.c), k, code, last]);
+        buf.len() as u32 - 1
+    }
+
+    fn tri(&mut self, a: u32, b: u32, c: u32) {
+        let order = if self.mirrored { [a, c, b] } else { [a, b, c] };
+        self.groups[self.g].skins[self.s].1.extend_from_slice(&order);
+    }
+
+    /// A flat polygon, turned to face away from `inside`.
+    fn face(&mut self, pts: &[Vec3], inside: Vec3) {
+        let n = pts.len();
+        // Newell's method: sound even when corners coincide (a pyramid's tip).
+        let mut normal = Vec3::ZERO;
+        let mut centre = Vec3::ZERO;
+        for k in 0..n {
+            let (a, b) = (pts[k], pts[(k + 1) % n]);
+            normal += v((a.y - b.y) * (a.z + b.z), (a.z - b.z) * (a.x + b.x), (a.x - b.x) * (a.y + b.y));
+            centre += a / n as f32;
+        }
+        if normal.length_squared() < 1e-14 {
+            return;
+        }
+        let flip = normal.dot(centre - inside) < 0.0;
+        let normal = if flip { -normal } else { normal };
+        self.flat = flat(self.normals * normal);
+        let keep = self.c;
+        if self.vary > 0.0 {
+            // The same shade on both sides of a mirrored model.
+            let p = self.m.transform_point3(centre);
+            let shade = 1.0 + self.vary * (((p.x.abs() * 12.9898 + p.y * 78.233 + p.z * 37.719).sin() * 43758.547).fract().abs() - 0.5);
+            for c in &mut self.c[..3] {
+                *c *= shade;
+            }
+        }
+        let base = self.vert(pts[if flip { n - 1 } else { 0 }], normal, 0.0);
+        for k in 1..n {
+            self.vert(pts[if flip { n - 1 - k } else { k }], normal, 0.0);
+        }
+        self.c = keep;
+        for k in 1..n as u32 - 1 {
+            self.tri(base, base + k, base + k + 1);
+        }
+    }
+
+    /// A quad with a normal of its own at each corner, for rounded things; `k` is the strength
+    /// of light at each corner.
+    fn soft(&mut self, p: [Vec3; 4], n: [Vec3; 4], k: [f32; 4]) {
+        let lie = (p[1] - p[0]).cross(p[2] - p[0]) + (p[2] - p[0]).cross(p[3] - p[0]);
+        let flip = lie.dot(n[0] + n[1] + n[2] + n[3]) < 0.0;
+        self.flat = flat(self.normals * (n[0] + n[1] + n[2] + n[3]));
+        let i = [0, 1, 2, 3].map(|c| self.vert(p[c], n[c], k[c]));
+        for t in [[0, 1, 2], [0, 2, 3]] {
+            if (p[t[1]] - p[t[0]]).cross(p[t[2]] - p[t[0]]).length_squared() > 1e-14 {
+                if flip { self.tri(i[t[0]], i[t[2]], i[t[1]]) } else { self.tri(i[t[0]], i[t[1]], i[t[2]]) }
+            }
+        }
+    }
+
+    /// A six-sided solid from two rings of four corners, its edges cut back by `bevel`.
+    fn hexa(&mut self, a: [Vec3; 4], b: [Vec3; 4]) {
+        let inside = (a.iter().sum::<Vec3>() + b.iter().sum::<Vec3>()) / 8.0;
+        let e = self.bevel;
+        if e <= 0.0 {
+            self.face(&a, inside);
+            self.face(&b, inside);
+            for k in 0..4 {
+                let j = (k + 1) % 4;
+                self.face(&[a[k], a[j], b[j], b[k]], inside);
+            }
+            return;
+        }
+        // A corner drawn back along two of its edges is where it sits on the face between them.
+        let pull = |c: Vec3, p: Vec3, q: Vec3| {
+            let d = |t: Vec3| {
+                let l = (t - c).length();
+                if l < 1e-5 { Vec3::ZERO } else { (t - c) * (e / l).min(0.3) }
+            };
+            c + d(p) + d(q)
+        };
+        let z = [Vec3::ZERO; 4];
+        let (mut bot, mut top, mut sa, mut sa2, mut sb, mut sb2) = (z, z, z, z, z, z);
+        for k in 0..4 {
+            let (i, j) = ((k + 3) % 4, (k + 1) % 4);
+            bot[k] = pull(a[k], a[i], a[j]);
+            top[k] = pull(b[k], b[i], b[j]);
+            sa[k] = pull(a[k], a[j], b[k]);
+            sa2[k] = pull(a[j], a[k], b[j]);
+            sb[k] = pull(b[k], b[j], a[k]);
+            sb2[k] = pull(b[j], b[k], a[j]);
+        }
+        self.face(&bot, inside);
+        self.face(&top, inside);
+        for k in 0..4 {
+            let (i, j) = ((k + 3) % 4, (k + 1) % 4);
+            self.face(&[sa[k], sa2[k], sb2[k], sb[k]], inside);
+            self.face(&[bot[k], bot[j], sa2[k], sa[k]], inside);
+            self.face(&[top[k], top[j], sb2[k], sb[k]], inside);
+            self.face(&[sa[k], sb[k], sb2[i], sa2[i]], inside);
+            self.face(&[bot[k], sa[k], sa2[i]], inside);
+            self.face(&[top[k], sb[k], sb2[i]], inside);
+        }
+    }
+
+    /// A block standing on (x, y, z), its top scaled by (tx, tz).
+    fn taper(&mut self, x: f32, y: f32, z: f32, w: f32, h: f32, d: f32, tx: f32, tz: f32) {
+        let ring = |y: f32, w: f32, d: f32| [v(x - w, y, z - d), v(x + w, y, z - d), v(x + w, y, z + d), v(x - w, y, z + d)];
+        self.hexa(ring(y, w * 0.5, d * 0.5), ring(y + h, w * 0.5 * tx, d * 0.5 * tz));
+    }
+
+    fn slab(&mut self, x: f32, y: f32, z: f32, w: f32, h: f32, d: f32) {
+        self.taper(x, y, z, w, h, d, 1.0, 1.0);
+    }
+
+    /// A small block with sharp corners.
+    fn chip(&mut self, x: f32, y: f32, z: f32, w: f32, h: f32, d: f32) {
+        let keep = std::mem::replace(&mut self.bevel, 0.0);
+        self.slab(x, y, z, w, h, d);
+        self.bevel = keep;
+    }
+
+    /// A block centred on (x, y) running forward from z, its far end scaled by (tx, ty).
+    fn zbox(&mut self, x: f32, y: f32, z: f32, w: f32, h: f32, len: f32, tx: f32, ty: f32) {
+        let ring = |z: f32, w: f32, h: f32| [v(x - w, y - h, z), v(x + w, y - h, z), v(x + w, y + h, z), v(x - w, y + h, z)];
+        self.hexa(ring(z, w * 0.5, h * 0.5), ring(z + len, w * 0.5 * tx, h * 0.5 * ty));
+    }
+
+    /// A wing or fin: a flat panel `t` thick whose root runs from `a0` back to `a1` and whose
+    /// tip runs from `b0` back to `b1`, a third as thick.
+    fn wing(&mut self, a0: Vec3, a1: Vec3, b0: Vec3, b1: Vec3, t: f32) {
+        let up = (a1 - a0).cross(b0 - a0).normalize_or(Vec3::Y);
+        let (u, w) = (up * t * 0.5, up * t * 0.17);
+        self.hexa([a0 - u, a1 - u, b1 - w, b0 - w], [a0 + u, a1 + u, b1 + w, b0 + w]);
+    }
+
+    /// An n-sided prism with flat sides standing on (x, y, z), radius `r0` at the foot and
+    /// `r1` at the top.
+    fn prism(&mut self, x: f32, y: f32, z: f32, r0: f32, r1: f32, h: f32, n: u32) {
+        let ring = |y: f32, r: f32| -> Vec<Vec3> {
+            (0..n).map(|k| { let a = (k as f32 + 0.5) / n as f32 * TAU; v(x + r * a.cos(), y, z + r * a.sin()) }).collect()
+        };
+        let (a, b) = (ring(y, r0), ring(y + h, r1));
+        let inside = v(x, y + h * 0.5, z);
+        self.face(&a, inside);
+        self.face(&b, inside);
+        for k in 0..n as usize {
+            let j = (k + 1) % n as usize;
+            self.face(&[a[k], a[j], b[j], b[k]], inside);
+        }
+    }
+
+    /// A profile of (radius, height) points turned round the upright through (x, y, z), `n`
+    /// sides: smooth round the turn, creased where the profile bends. Run the profile
+    /// anticlockwise (out along the bottom, up the outside, back along the top) for a solid.
+    fn lathe(&mut self, x: f32, y: f32, z: f32, profile: &[(f32, f32)], n: u32) {
+        self.turned(x, y, z, profile, n, false, [1.0, 1.0]);
+    }
+
+    /// A turned profile with no creases, for domes and bowls.
+    fn dome(&mut self, x: f32, y: f32, z: f32, profile: &[(f32, f32)], n: u32) {
+        self.turned(x, y, z, profile, n, true, [1.0, 1.0]);
+    }
+
+    fn turned(&mut self, x: f32, y: f32, z: f32, profile: &[(f32, f32)], n: u32, smooth: bool, k: [f32; 2]) {
+        let out = |a: (f32, f32), b: (f32, f32)| glam::Vec2::new(b.1 - a.1, a.0 - b.0).normalize_or_zero();
+        let last = profile.len() - 1;
+        for s in 0..last {
+            let (p0, p1) = (profile[s], profile[s + 1]);
+            let flat = out(p0, p1);
+            if flat == glam::Vec2::ZERO {
+                continue;
+            }
+            // The profile's own normal at each end: shared with its neighbours when smooth.
+            let (mut n0, mut n1) = (flat, flat);
+            if smooth {
+                if s > 0 {
+                    n0 = (flat + out(profile[s - 1], p0)).normalize_or(flat);
+                }
+                if s + 1 < last {
+                    n1 = (flat + out(p1, profile[s + 2])).normalize_or(flat);
+                }
+            }
+            let (k0, k1) = (k[0] + (k[1] - k[0]) * s as f32 / last as f32, k[0] + (k[1] - k[0]) * (s + 1) as f32 / last as f32);
+            for i in 0..n {
+                let (a, b) = (i as f32 / n as f32 * TAU, (i + 1) as f32 / n as f32 * TAU);
+                let at = |p: (f32, f32), a: f32| v(x + p.0 * a.cos(), y + p.1, z + p.0 * a.sin());
+                let to = |m: glam::Vec2, a: f32| v(m.x * a.cos(), m.y, m.x * a.sin());
+                self.soft([at(p0, a), at(p0, b), at(p1, b), at(p1, a)], [to(n0, a), to(n0, b), to(n1, b), to(n1, a)], [k0, k0, k1, k1]);
+            }
+        }
+    }
+
+    /// A band round the upright through (x, y, z): from radius `r0` to `r1`, `h` tall.
+    fn band(&mut self, x: f32, y: f32, z: f32, r0: f32, r1: f32, h: f32, n: u32) {
+        self.lathe(x, y, z, &[(r0, 0.0), (r1, 0.0), (r1, h), (r0, h), (r0, 0.0)], n);
+    }
+
+    /// An ellipsoid about (x, y, z) with `n` sides; `cut` of it is left off the bottom (0.5
+    /// leaves a dome).
+    fn ball(&mut self, x: f32, y: f32, z: f32, rx: f32, ry: f32, rz: f32, n: u32, cut: f32) {
+        self.orb(v(x, y, z), v(rx, ry, rz), n, cut, 0.0);
+    }
+
+    fn orb(&mut self, c: Vec3, r: Vec3, n: u32, cut: f32, k: f32) {
+        let lat = (n / 2).max(3);
+        let at = |i: u32, j: u32| {
+            let theta = PI * (1.0 - cut) * j as f32 / lat as f32;
+            let phi = TAU * i as f32 / n as f32;
+            let d = v(theta.sin() * phi.cos(), theta.cos(), theta.sin() * phi.sin());
+            (c + r * d, (d / r).normalize_or(Vec3::Y))
+        };
+        for j in 0..lat {
+            for i in 0..n {
+                let q = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)];
+                self.soft(q.map(|q| q.0), q.map(|q| q.1), [k; 4]);
+            }
+        }
+    }
+
+    /// A ring of round section about the upright through (x, y, z): radius `big`, thickness
+    /// `small`, `n` sides round and `k` about.
+    fn torus(&mut self, x: f32, y: f32, z: f32, big: f32, small: f32, n: u32, k: u32) {
+        let at = |i: u32, j: u32| {
+            let (a, b) = (TAU * i as f32 / n as f32, TAU * j as f32 / k as f32);
+            let d = v(a.cos() * b.cos(), b.sin(), a.sin() * b.cos());
+            (v(x + a.cos() * big, y, z + a.sin() * big) + d * small, d)
+        };
+        for i in 0..n {
+            for j in 0..k {
+                let q = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)];
+                self.soft(q.map(|q| q.0), q.map(|q| q.1), [0.0; 4]);
+            }
+        }
+    }
+
+    /// Places what follows standing on `a` and pointing at `b`; returns how far apart they are.
+    fn along(&mut self, a: Vec3, b: Vec3) -> (Mat4, f32) {
+        let keep = self.m;
+        let d = b - a;
+        self.at(keep * Mat4::from_translation(a) * Mat4::from_quat(Quat::from_rotation_arc(Vec3::Y, d.normalize_or(Vec3::Y))));
+        (keep, d.length())
+    }
+
+    /// A closed round bar from `a` to `b`, radius `r0` to `r1`.
+    fn tube(&mut self, a: Vec3, b: Vec3, r0: f32, r1: f32, n: u32) {
+        let (keep, len) = self.along(a, b);
+        self.lathe(0.0, 0.0, 0.0, &[(0.0, 0.0), (r0, 0.0), (r1, len), (0.0, len)], n);
+        self.at(keep);
+    }
+
+    /// A rounded limb from `a` to `b`, radius `r0` to `r1`.
+    fn limb(&mut self, a: Vec3, b: Vec3, r0: f32, r1: f32) {
+        let (keep, len) = self.along(a, b);
+        self.dome(0.0, 0.0, 0.0, &[(0.0, -r0), (r0 * 0.7, -r0 * 0.7), (r0, 0.0), (r1, len), (r1 * 0.7, len + r1 * 0.7), (0.0, len + r1)], 8);
+        self.at(keep);
+    }
+
+    /// A thin open bar, for struts and wires.
+    fn rod(&mut self, a: Vec3, b: Vec3, r: f32) {
+        let (keep, len) = self.along(a, b);
+        self.lathe(0.0, 0.0, 0.0, &[(r, 0.0), (r, len)], 4);
+        self.at(keep);
+    }
+
+    /// A pipe through `pts`, radius `r0` tapering to `r1`, with a knuckle at each bend.
+    fn pipe(&mut self, pts: &[Vec3], r0: f32, r1: f32) {
+        let last = (pts.len() - 1) as f32;
+        for (k, w) in pts.windows(2).enumerate() {
+            let (a, b) = (r0 + (r1 - r0) * k as f32 / last, r0 + (r1 - r0) * (k + 1) as f32 / last);
+            let (keep, len) = self.along(w[0], w[1]);
+            self.lathe(0.0, 0.0, 0.0, &[(a, 0.0), (b, len)], 6);
+            self.at(keep);
+            if k > 0 {
+                self.ball(w[0].x, w[0].y, w[0].z, a * 1.25, a * 1.25, a * 1.25, 6, 0.0);
+            }
+        }
+    }
+
+    /// Builds `f` standing on `a` and pointing at `b`; it is told how far apart they are.
+    fn span(&mut self, a: Vec3, b: Vec3, f: impl FnOnce(&mut Kit, f32)) {
+        let (keep, len) = self.along(a, b);
+        f(self, len);
+        self.at(keep);
+    }
+
+    /// A thin curved bar through `pts`.
+    fn arc(&mut self, pts: &[Vec3], r: f32) {
+        for w in pts.windows(2) {
+            let (keep, len) = self.along(w[0], w[1]);
+            self.lathe(0.0, 0.0, 0.0, &[(r, -r * 0.5), (r, len + r * 0.5)], 5);
+            self.at(keep);
+        }
+    }
+
+    /// An upright tank with a domed top and two hoops.
+    fn tank(&mut self, x: f32, y: f32, z: f32, r: f32, h: f32) {
+        self.lathe(x, y, z, &[(0.0, 0.0), (r, 0.0), (r, h), (r * 0.8, h + r * 0.28), (r * 0.4, h + r * 0.42), (0.0, h + r * 0.45)], 12);
+        self.metal(IRON);
+        self.band(x, y + h * 0.25, z, r, r * 1.06, h * 0.06, 12);
+        self.band(x, y + h * 0.75, z, r, r * 1.06, h * 0.06, 12);
+    }
+
+    /// An aerial `h` tall with crossbars and a blinking lamp.
+    fn mast(&mut self, x: f32, y: f32, z: f32, h: f32, lamp: u32, phase: f32) {
+        self.metal(IRON);
+        self.tube(v(x, y, z), v(x, y + h, z), h * 0.03, h * 0.012, 5);
+        for (k, w) in [(0.55, 0.16), (0.72, 0.11), (0.86, 0.07)] {
+            self.rod(v(x - w * h, y + k * h, z), v(x + w * h, y + k * h, z), h * 0.008);
+        }
+        self.glow(lamp, BLINK + phase);
+        self.lamp(x, y + h * 1.02, z, h * 0.03);
+    }
+
+    /// A shaft of light from (x, y, z) along +y, widening from `r0` to `r1` and fading out.
+    fn beam(&mut self, x: f32, y: f32, z: f32, r0: f32, r1: f32, len: f32, k: f32) {
+        let keep = std::mem::replace(&mut self.s, 2);
+        self.turned(x, y, z, &[(r0, 0.0), ((r0 + r1) * 0.5, len * 0.5), (r1, len)], 12, true, [k, 0.0]);
+        self.s = keep;
+    }
+
+    /// A lattice girder from `a` to `b`, `w0` square at `a` and `w1` at `b`, in `n` bays.
+    fn truss(&mut self, a: Vec3, b: Vec3, w0: f32, w1: f32, n: u32) {
+        let (keep, len) = self.along(a, b);
+        let r = w0.max(w1) * 0.07;
+        let corner = |k: u32, s: f32| {
+            let w = (w0 + (w1 - w0) * s) * 0.5;
+            let q = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)][k as usize % 4];
+            v(q.0 * w, s * len, q.1 * w)
+        };
+        for k in 0..4 {
+            self.rod(corner(k, 0.0), corner(k, 1.0), r * 1.4);
+            for bay in 0..n {
+                let (s0, s1) = (bay as f32 / n as f32, (bay + 1) as f32 / n as f32);
+                self.rod(corner(k, s1), corner(k + 1, s1), r);
+                self.rod(corner(k + (bay + k) % 2, s0), corner(k + 1 - (bay + k) % 2, s1), r);
+            }
+        }
+        self.at(keep);
+    }
+
+    /// A hull along z from cross-sections `[z, half-width, height above, depth below]`, each an
+    /// octagon whose corners are cut by `c` (1 leaves a box), plated between in panels about as
+    /// long as the hull is wide, each a shade of its own.
+    fn loft(&mut self, sections: &[[f32; 4]], c: f32) {
+        let ring = |q: &[f32; 4]| {
+            let [z, w, u, d] = *q;
+            // The side corners sit about the section's own middle, so a canopy or a keel that
+            // stops short of the centre line is still convex.
+            let (mid, half) = ((u - d) * 0.5, (u + d) * 0.5 * c);
+            let (high, low) = (mid + half, mid - half);
+            [v(w, high, z), v(w * c, u, z), v(-w * c, u, z), v(-w, high, z), v(-w, low, z), v(-w * c, -d, z), v(w * c, -d, z), v(w, low, z)]
+        };
+        let mid = |q: &[f32; 4]| v(0.0, (q[2] - q[3]) * 0.5, q[0]);
+        let panel = sections.iter().fold(0.0f32, |w, q| w.max(q[1])) * 0.8;
+        self.vary = 0.2;
+        for pair in sections.windows(2) {
+            let n = ((pair[1][0] - pair[0][0]).abs() / panel).round().max(1.0);
+            for i in 0..n as u32 {
+                let cut = |t: f32| [0, 1, 2, 3].map(|k| pair[0][k] + (pair[1][k] - pair[0][k]) * t);
+                let (qa, qb) = (cut(i as f32 / n), cut((i + 1) as f32 / n));
+                let (a, b) = (ring(&qa), ring(&qb));
+                let inside = (mid(&qa) + mid(&qb)) * 0.5;
+                for k in 0..8 {
+                    let j = (k + 1) % 8;
+                    self.face(&[a[k], a[j], b[j], b[k]], inside);
+                }
+            }
+        }
+        self.vary = 0.0;
+        let n = sections.len();
+        self.face(&ring(&sections[0]), mid(&sections[1]));
+        self.face(&ring(&sections[n - 1]), mid(&sections[n - 2]));
+    }
+
+    /// Windows on a wall facing +z at depth `z`, centred on (x, y): `cols` by `rows` of them,
+    /// each `w` by `h` and set `gx`, `gy` apart. A few are dark.
+    fn windows(&mut self, x: f32, y: f32, z: f32, cols: u32, rows: u32, w: f32, h: f32, gx: f32, gy: f32) {
+        let (lit, play) = (self.c, self.x);
+        for r in 0..rows {
+            for c in 0..cols {
+                let (cx, cy) = (x + (c as f32 - (cols - 1) as f32 * 0.5) * gx, y + (r as f32 - (rows - 1) as f32 * 0.5) * gy);
+                let dark = (c * 7 + r * 13 + cols * 3 + (x * 31.0 + y * 17.0) as u32) % 5 == 0;
+                if dark {
+                    self.gloss(NAVY);
+                } else {
+                    (self.c, self.x) = (lit, play);
+                }
+                self.face(&[v(cx - w * 0.5, cy - h * 0.5, z), v(cx + w * 0.5, cy - h * 0.5, z), v(cx + w * 0.5, cy + h * 0.5, z), v(cx - w * 0.5, cy + h * 0.5, z)], v(cx, cy, z - 1.0));
+            }
+        }
+        (self.c, self.x, self.s) = (lit, play, 0);
+    }
+
+    /// A ball of light `r` across at (x, y, z), in the glow colour last set, `k` strong.
+    fn halo(&mut self, x: f32, y: f32, z: f32, r: f32, k: f32) {
+        let keep = std::mem::replace(&mut self.s, 2);
+        self.orb(v(x, y, z), Vec3::splat(r), 10, 0.0, k);
+        self.s = keep;
+    }
+
+    /// A lamp: a small bright ball with a halo round it.
+    fn lamp(&mut self, x: f32, y: f32, z: f32, r: f32) {
+        self.ball(x, y, z, r, r, r, 6, 0.0);
+        self.halo(x, y, z, r * 4.5, 0.55);
+    }
+
+    /// A tongue of light from (x, y, z) running `len` along +y, `r` wide at its root: exhaust,
+    /// or a beam. Turn it with `with`.
+    fn flame(&mut self, x: f32, y: f32, z: f32, r: f32, len: f32, k: f32) {
+        let keep = std::mem::replace(&mut self.s, 2);
+        self.turned(x, y, z, &[(r, 0.0), (r * 0.72, len * 0.3), (r * 0.3, len * 0.7), (0.0, len)], 10, true, [k, 0.0]);
+        self.turned(x, y, z, &[(r * 0.5, 0.0), (r * 0.2, len * 0.3), (0.0, len * 0.55)], 8, true, [k * 1.4, 0.0]);
+        self.s = keep;
+    }
+
+    /// An engine at the back of a ship: a nozzle at (x, y, z) pointing back along -z, `r`
+    /// across, lit inside, with its exhaust.
+    fn engine(&mut self, x: f32, y: f32, z: f32, r: f32, hex: u32) {
+        self.with(shift(x, y, z) * backward(), |m| {
+            m.metal(IRON);
+            m.lathe(0.0, 0.0, 0.0, &[(r * 0.75, -r * 0.9), (r * 0.95, -r * 0.2), (r, r * 0.5), (r * 0.82, r * 0.5), (r * 0.6, 0.0)], 12);
+            m.metal(STEEL);
+            m.band(0.0, -r * 0.35, 0.0, r * 0.9, r * 1.06, r * 0.16, 12);
+            m.glow(hex, STEADY);
+            m.lathe(0.0, 0.02, 0.0, &[(r * 0.62, 0.0), (0.0, 0.0)], 12);
+            m.flame(0.0, r * 0.3, 0.0, r * 0.8, r * 4.2, 1.0);
+            m.halo(0.0, r * 0.4, 0.0, r * 1.9, 0.5);
+        });
+    }
+
+    /// A gun barrel from `a` to `b` with a sleeve and a muzzle.
+    fn barrel(&mut self, a: Vec3, b: Vec3, r: f32) {
+        let d = b - a;
+        self.metal(DARK);
+        self.tube(a, b, r, r * 0.85, 8);
+        self.metal(IRON);
+        self.tube(a, a + d * 0.35, r * 1.5, r * 1.4, 8);
+        self.tube(a + d * 0.86, b + d * 0.02, r * 1.35, r * 1.35, 8);
+    }
+
+    /// The finished model. Things that stand on the ground are darkened toward their feet.
+    fn done(mut self, grounded: bool) -> Model {
+        let (mut lo, mut hi) = (f32::MAX, f32::MIN);
+        for p in self.groups.iter().flat_map(|g| g.skins[..2].iter()).flat_map(|s| s.0.iter()) {
+            (lo, hi) = (lo.min(p[1]), hi.max(p[1]));
+        }
+        for p in self.groups.iter_mut().flat_map(|g| g.skins[..2].iter_mut()).flat_map(|s| s.0.iter_mut()) {
+            p[9] = (p[1] - lo) / (hi - lo).max(1e-6);
+            if grounded && p[10] < 2.0 {
+                let k = ((p[1] - lo) / 0.5).clamp(0.0, 1.0);
+                // Shade near the ground rides in the fraction, which blends across a face.
+                p[11] += 0.9 * (1.0 - k * k * (3.0 - 2.0 * k));
+            }
+        }
+        let mut parts = Vec::new();
+        for g in self.groups {
+            for (mesh, skin) in g.skins.into_iter().zip([Skin::Solid, Skin::Glass, Skin::Glow]) {
+                if !mesh.1.is_empty() {
+                    parts.push(Part { mesh, skin, pivot: g.pivot.to_array(), axis: g.axis.to_array(), rate: g.rate, swing: g.swing });
+                }
+            }
+        }
+        parts
+    }
+}
+
 /// Building `b` (in `galaxy_sim::B` order) as raised on a world of `kind`.
-pub fn building(b: usize, kind: usize) -> Mesh {
-    let mut m = Build::new();
-    match b {
-        0 => {
-            // Command: a stepped tower with a lit band and a beacon.
-            m.paint(CONCRETE);
-            m.prism(0.0, 0.0, 0.0, 1.25, 1.1, 0.35, 8);
-            m.paint(HULL);
-            m.prism(0.0, 0.35, 0.0, 0.8, 0.62, 0.9, 8);
-            m.team(1.0);
-            m.prism(0.0, 1.25, 0.0, 0.7, 0.7, 0.14, 8);
-            m.paint(STEEL);
-            m.prism(0.0, 1.39, 0.0, 0.5, 0.38, 0.75, 6);
-            m.glow(CYAN);
-            m.prism(0.0, 2.14, 0.0, 0.42, 0.42, 0.1, 6);
-            m.paint(HULL);
-            m.prism(0.0, 2.24, 0.0, 0.46, 0.2, 0.3, 6);
-            m.paint(IRON);
-            m.prism(0.0, 2.54, 0.0, 0.04, 0.02, 0.9, 4);
-            m.team_glow();
-            m.ball(0.0, 3.5, 0.0, 0.1, 0.1, 0.1, 6, 0.0);
-            for s in [-1.0, 1.0] {
-                m.paint(STEEL);
-                m.slab(s * 1.0, 0.35, 0.0, 0.5, 0.4, 0.7);
-                m.glow(WARM);
-                m.slab(s * 1.26, 0.48, 0.0, 0.02, 0.14, 0.4);
-            }
-        }
-        1 => {
-            // Mine: a derrick, a conveyor and a heap of ore.
-            m.paint(CONCRETE);
-            m.slab(0.0, 0.0, 0.0, 2.1, 0.2, 1.6);
-            m.paint(IRON);
-            m.taper(-0.45, 0.2, 0.0, 0.9, 1.7, 0.9, 0.3, 0.3);
-            m.paint(HAZARD);
-            m.slab(-0.45, 1.9, 0.0, 0.5, 0.12, 0.5);
-            m.glow(WARM);
-            m.ball(-0.45, 2.12, 0.0, 0.1, 0.1, 0.1, 6, 0.0);
-            m.paint(STEEL);
-            m.at(shift(0.2, 0.85, 0.0) * Mat4::from_rotation_z(-0.5));
-            m.slab(0.0, 0.0, 0.0, 1.5, 0.12, 0.34);
-            m.home();
-            m.team(0.9);
-            m.slab(-0.45, 0.2, 0.52, 0.5, 0.5, 0.12);
-            m.paint(RUST);
-            m.ball(0.75, 0.2, 0.15, 0.45, 0.36, 0.4, 6, 0.5);
-            m.ball(0.5, 0.2, -0.45, 0.3, 0.22, 0.3, 6, 0.5);
-        }
-        2 => {
-            // Biodome: glass over green, with an airlock.
-            m.paint(CONCRETE);
-            m.prism(0.0, 0.0, 0.0, 1.15, 1.05, 0.22, 10);
-            m.paint(GLASS);
-            m.ball(0.0, 0.22, 0.0, 0.95, 0.85, 0.95, 10, 0.5);
-            m.team(1.0);
-            m.prism(0.0, 0.2, 0.0, 1.0, 1.0, 0.09, 10);
-            m.paint(LEAF);
-            for k in 0..5 {
-                m.at(turn(k, 5) * shift(1.02, 0.22, 0.0));
-                m.prism(0.0, 0.0, 0.0, 0.11, 0.0, 0.42, 5);
-            }
-            m.home();
-            m.paint(HULL);
-            m.slab(0.0, 0.22, 1.0, 0.5, 0.45, 0.3);
-            m.glow(WARM);
-            m.slab(0.0, 0.3, 1.16, 0.2, 0.25, 0.02);
-        }
-        3 => {
-            // Skimmer: tanks and a tall intake funnel.
-            m.paint(CONCRETE);
-            m.prism(0.0, 0.0, 0.0, 1.0, 0.9, 0.2, 6);
-            m.paint(HULL);
-            m.prism(-0.4, 0.2, 0.0, 0.32, 0.32, 1.3, 8);
-            m.ball(-0.4, 1.5, 0.0, 0.32, 0.2, 0.32, 8, 0.5);
-            m.prism(0.4, 0.2, 0.15, 0.26, 0.26, 1.0, 8);
-            m.ball(0.4, 1.2, 0.15, 0.26, 0.17, 0.26, 8, 0.5);
-            m.team(1.0);
-            m.prism(-0.4, 0.9, 0.0, 0.34, 0.34, 0.12, 8);
-            m.paint(STEEL);
-            m.prism(0.1, 0.2, -0.5, 0.08, 0.08, 1.9, 6);
-            m.paint(IRON);
-            m.prism(0.1, 2.1, -0.5, 0.1, 0.55, 0.45, 8);
-            m.glow(CYAN);
-            m.prism(0.1, 2.5, -0.5, 0.45, 0.45, 0.05, 8);
-        }
-        4 => {
-            // Reactor: a glowing core between cooling fins.
-            m.paint(CONCRETE);
-            m.prism(0.0, 0.0, 0.0, 1.15, 1.05, 0.2, 8);
-            m.paint(IRON);
-            m.prism(0.0, 0.2, 0.0, 0.9, 0.75, 0.55, 8);
-            m.glow(CYAN);
-            m.prism(0.0, 0.75, 0.0, 0.5, 0.5, 0.5, 8);
-            m.paint(HULL);
-            m.prism(0.0, 1.25, 0.0, 0.62, 0.4, 0.25, 8);
-            m.team(1.0);
-            m.prism(0.0, 0.68, 0.0, 0.8, 0.8, 0.07, 8);
-            m.paint(STEEL);
-            for k in 0..4 {
-                m.at(turn(k, 4) * Mat4::from_rotation_y(0.785));
-                m.taper(0.85, 0.2, 0.0, 0.16, 1.2, 0.5, 1.0, 0.5);
-            }
-        }
-        5 => {
-            // Depot: stacked containers under a crane.
-            m.paint(CONCRETE);
-            m.slab(0.0, 0.0, 0.0, 2.1, 0.15, 1.7);
-            m.paint(STEEL);
-            m.slab(-0.5, 0.15, -0.3, 0.9, 0.7, 0.9);
-            m.team(0.9);
-            m.slab(-0.5, 0.85, -0.3, 0.86, 0.45, 0.86);
-            m.paint(HULL);
-            m.slab(0.5, 0.15, -0.3, 0.9, 0.9, 0.9);
-            m.paint(RUST);
-            m.slab(0.5, 0.15, 0.55, 0.7, 0.5, 0.5);
-            m.paint(HAZARD);
-            m.slab(-0.45, 0.15, 0.55, 0.6, 0.4, 0.5);
-            m.paint(IRON);
-            m.prism(0.95, 0.15, 0.62, 0.06, 0.06, 1.8, 4);
-            m.slab(0.45, 1.9, 0.62, 1.2, 0.08, 0.1);
-        }
-        6 => {
-            // Barracks: a bunker with a pitched roof and a flag.
-            m.paint(CONCRETE);
-            m.slab(0.0, 0.0, 0.0, 2.2, 0.15, 1.5);
-            m.paint(IRON);
-            m.slab(0.0, 0.15, 0.0, 1.9, 0.55, 1.2);
-            m.paint(STEEL);
-            m.taper(0.0, 0.7, 0.0, 1.9, 0.4, 1.2, 1.0, 0.45);
-            m.glow(WARM);
-            for x in [-0.6, 0.0, 0.6] {
-                m.slab(x, 0.36, 0.61, 0.26, 0.18, 0.02);
-            }
-            m.paint(IRON);
-            m.prism(0.92, 0.15, 0.66, 0.035, 0.035, 1.6, 4);
-            m.team(1.0);
-            m.slab(1.14, 1.42, 0.66, 0.4, 0.28, 0.03);
-        }
-        7 => {
-            // Shipyard: a landing deck under a gantry, with a hull on the slip.
-            m.paint(CONCRETE);
-            m.slab(0.0, 0.0, 0.0, 2.4, 0.18, 2.0);
-            m.paint(DARK);
-            m.slab(0.0, 0.18, 0.0, 1.6, 0.04, 1.3);
-            m.glow(CYAN);
-            for (x, z) in [(-0.9, -0.75), (0.9, -0.75), (-0.9, 0.75), (0.9, 0.75)] {
-                m.slab(x, 0.18, z, 0.1, 0.07, 0.1);
-            }
-            m.paint(STEEL);
-            m.slab(-1.02, 0.18, 0.0, 0.2, 1.5, 0.3);
-            m.slab(1.02, 0.18, 0.0, 0.2, 1.5, 0.3);
-            m.slab(0.0, 1.6, 0.0, 2.24, 0.15, 0.25);
-            m.team(1.0);
-            m.slab(0.0, 1.75, 0.0, 0.7, 0.12, 0.3);
-            m.paint(HULL);
-            m.at(shift(0.0, 0.62, 0.0) * forward());
-            m.prism(0.0, -0.6, 0.0, 0.26, 0.26, 0.85, 6);
-            m.prism(0.0, 0.25, 0.0, 0.26, 0.0, 0.45, 6);
-        }
-        8 => {
-            // Turret: twin barrels on a swivel.
-            m.paint(CONCRETE);
-            m.prism(0.0, 0.0, 0.0, 0.75, 0.65, 0.3, 6);
-            m.paint(IRON);
-            m.prism(0.0, 0.3, 0.0, 0.4, 0.34, 0.45, 6);
-            m.paint(HULL);
-            m.taper(0.0, 0.75, 0.0, 0.72, 0.34, 0.85, 0.8, 0.8);
-            m.team(1.0);
-            m.slab(0.0, 1.09, 0.0, 0.3, 0.05, 0.6);
-            for s in [-0.18, 0.18] {
-                m.paint(DARK);
-                m.zbox(s, 0.92, 0.4, 0.11, 0.11, 0.8, 1.0, 1.0);
-                m.glow(WARM);
-                m.zbox(s, 0.92, 1.2, 0.07, 0.07, 0.03, 1.0, 1.0);
-            }
-        }
-        9 => {
-            // Battery: a tilted missile rack and its radar.
-            m.paint(CONCRETE);
-            m.prism(0.0, 0.0, 0.0, 0.95, 0.85, 0.3, 8);
-            m.paint(IRON);
-            m.prism(0.0, 0.3, 0.0, 0.5, 0.45, 0.5, 8);
-            m.at(shift(0.0, 1.05, 0.0) * Mat4::from_rotation_x(-0.6));
-            m.paint(HULL);
-            m.slab(0.0, -0.25, 0.0, 1.0, 0.5, 1.1);
-            m.team(1.0);
-            m.slab(0.0, 0.25, 0.0, 1.0, 0.06, 1.1);
-            m.paint(DARK);
-            for (x, y) in [(-0.25, -0.2), (0.25, -0.2), (-0.25, 0.02), (0.25, 0.02)] {
-                m.slab(x, y, 0.56, 0.3, 0.17, 0.02);
-            }
-            m.home();
-            m.paint(STEEL);
-            m.prism(-0.7, 0.3, -0.5, 0.04, 0.04, 0.95, 4);
-            m.ball(-0.7, 1.3, -0.5, 0.26, 0.08, 0.26, 8, 0.0);
-        }
-        10 => {
-            // Shield: a pylon ringed with light, an emitter floating over it.
-            m.paint(CONCRETE);
-            m.prism(0.0, 0.0, 0.0, 0.8, 0.7, 0.25, 6);
-            m.paint(HULL);
-            m.prism(0.0, 0.25, 0.0, 0.45, 0.2, 1.5, 6);
-            m.team_glow();
-            m.prism(0.0, 0.7, 0.0, 0.43, 0.43, 0.07, 6);
-            m.prism(0.0, 1.15, 0.0, 0.35, 0.35, 0.07, 6);
-            m.ball(0.0, 2.3, 0.0, 0.27, 0.27, 0.27, 8, 0.0);
-            m.paint(STEEL);
-            for k in 0..3 {
-                m.at(turn(k, 3));
-                m.taper(0.3, 1.7, 0.0, 0.1, 0.55, 0.1, 0.4, 0.4);
-            }
-        }
-        11 => {
-            // Bastion: a gun platform that hangs over the colony.
-            m.paint(STEEL);
-            m.prism(0.0, -0.15, 0.0, 1.3, 1.3, 0.3, 8);
-            m.paint(HULL);
-            m.prism(0.0, 0.15, 0.0, 0.6, 0.4, 0.7, 8);
-            m.paint(IRON);
-            m.prism(0.0, -0.9, 0.0, 0.25, 0.5, 0.75, 8);
-            m.team(1.0);
-            m.prism(0.0, 0.15, 0.0, 1.32, 1.32, 0.08, 8);
-            m.glow(CYAN);
-            m.prism(0.0, -0.95, 0.0, 0.2, 0.2, 0.05, 8);
-            m.glow(WARM);
-            m.ball(0.0, 0.97, 0.0, 0.14, 0.14, 0.14, 6, 0.0);
-            for k in 0..4 {
-                m.at(turn(k, 4));
-                m.paint(DARK);
-                m.slab(1.0, 0.15, 0.0, 0.35, 0.25, 0.35);
-                m.at(turn(k, 4) * shift(1.15, 0.28, 0.0) * Mat4::from_rotation_z(-FRAC_PI_2));
-                m.prism(0.0, 0.0, 0.0, 0.05, 0.05, 0.6, 6);
-            }
-        }
-        _ => special(&mut m, kind),
-    }
-    m.done()
-}
-
-/// The building only a world of `kind` can raise.
-fn special(m: &mut Build, kind: usize) {
-    match kind {
-        0 => {
-            // Academy: a columned hall.
-            m.paint(CONCRETE);
-            m.slab(0.0, 0.0, 0.0, 2.3, 0.15, 1.8);
-            m.slab(0.0, 0.15, 0.0, 2.0, 0.12, 1.5);
-            m.paint(HULL);
-            for x in [-0.75, -0.25, 0.25, 0.75] {
-                m.prism(x, 0.27, 0.6, 0.09, 0.09, 1.0, 6);
-            }
-            m.slab(0.0, 0.27, -0.15, 1.7, 1.0, 0.9);
-            m.paint(STEEL);
-            m.taper(0.0, 1.27, 0.0, 2.0, 0.5, 1.5, 1.0, 0.0);
-            m.team(1.0);
-            m.slab(0.0, 0.75, 0.31, 0.5, 0.4, 0.03);
-            m.glow(WARM);
-            m.slab(0.0, 0.27, 0.31, 0.3, 0.42, 0.04);
-        }
-        1 => {
-            // Tidal Works: a turbine drum between two piers.
-            m.paint(CONCRETE);
-            m.slab(0.0, 0.0, 0.0, 2.2, 0.25, 1.4);
-            m.paint(STEEL);
-            m.taper(-0.85, 0.25, 0.0, 0.3, 1.0, 0.9, 0.6, 0.6);
-            m.taper(0.85, 0.25, 0.0, 0.3, 1.0, 0.9, 0.6, 0.6);
-            m.at(shift(0.0, 1.15, 0.0) * Mat4::from_rotation_z(FRAC_PI_2));
-            m.paint(HULL);
-            m.prism(0.0, -0.6, 0.0, 0.85, 0.85, 1.2, 10);
-            m.glow(CYAN);
-            m.prism(0.0, -0.63, 0.0, 0.5, 0.5, 1.26, 10);
-            m.team(1.0);
-            m.prism(0.0, -0.1, 0.0, 0.89, 0.89, 0.2, 10);
-        }
-        2 => {
-            // Sun Spire: mirrors around a needle with a burning tip.
-            m.paint(SAND);
-            m.prism(0.0, 0.0, 0.0, 1.0, 0.8, 0.3, 6);
-            m.paint(HULL);
-            m.prism(0.0, 0.3, 0.0, 0.3, 0.08, 3.0, 6);
-            m.team(1.0);
-            m.prism(0.0, 1.6, 0.0, 0.25, 0.25, 0.1, 6);
-            m.glow(WARM);
-            m.ball(0.0, 3.45, 0.0, 0.22, 0.22, 0.22, 6, 0.0);
-            m.paint(GLASS);
-            for k in 0..4 {
-                m.at(turn(k, 4) * shift(0.5, 0.75, 0.0) * Mat4::from_rotation_z(-0.6));
-                m.slab(0.0, 0.0, 0.0, 0.07, 0.95, 0.6);
-            }
-        }
-        3 => {
-            // Cryo Vault: a frosted dome with a cold door.
-            m.paint(ICE);
-            m.ball(0.0, 0.0, 0.0, 1.15, 0.9, 1.15, 10, 0.5);
-            m.team(1.0);
-            m.prism(0.0, 0.0, 0.0, 1.2, 1.2, 0.12, 10);
-            m.paint(STEEL);
-            m.slab(0.0, 0.0, 0.95, 0.7, 0.7, 0.5);
-            m.glow(CYAN);
-            m.slab(0.0, 0.1, 1.21, 0.35, 0.45, 0.02);
-            m.paint(IRON);
-            m.prism(0.5, 0.7, -0.2, 0.1, 0.1, 0.5, 6);
-            m.prism(-0.45, 0.7, -0.35, 0.1, 0.1, 0.4, 6);
-        }
-        4 => {
-            // Deep Forge: a furnace with two burning stacks.
-            m.paint(DARK);
-            m.slab(0.0, 0.0, 0.0, 2.1, 0.3, 1.7);
-            m.paint(IRON);
-            m.taper(0.0, 0.3, 0.0, 1.7, 0.9, 1.3, 0.8, 0.8);
-            m.prism(-0.5, 1.2, -0.3, 0.22, 0.16, 1.2, 6);
-            m.prism(0.45, 1.2, -0.2, 0.18, 0.13, 0.9, 6);
-            m.team(1.0);
-            m.slab(0.0, 1.2, 0.0, 1.38, 0.06, 1.06);
-            m.glow(LAVA);
-            m.prism(-0.5, 2.4, -0.3, 0.14, 0.14, 0.04, 6);
-            m.prism(0.45, 2.1, -0.2, 0.11, 0.11, 0.04, 6);
-            m.slab(0.0, 0.42, 0.62, 0.9, 0.34, 0.06);
-            m.slab(0.0, 0.3, 0.95, 0.3, 0.03, 0.5);
-        }
-        5 => {
-            // Brood Vat: swollen sacs on stalks.
-            m.paint(IRON);
-            m.prism(0.0, 0.0, 0.0, 1.1, 0.95, 0.2, 7);
-            m.team(1.0);
-            m.prism(0.0, 0.2, 0.0, 0.98, 0.98, 0.06, 7);
-            for (x, z, h, r) in [(-0.45, 0.2, 0.7, 0.5), (0.45, -0.1, 1.1, 0.42), (0.05, 0.6, 0.4, 0.32)] {
-                m.paint(0x5B4A6B);
-                m.prism(x, 0.2, z, 0.13, 0.09, h, 6);
-                m.glow(ACID);
-                m.ball(x, 0.2 + h + r * 0.75, z, r, r * 1.1, r, 8, 0.0);
-            }
-        }
-        6 => {
-            // Mass Driver: a long rail on a turntable.
-            m.paint(CONCRETE);
-            m.prism(0.0, 0.0, 0.0, 1.1, 1.0, 0.25, 8);
-            m.paint(IRON);
-            m.prism(0.0, 0.25, 0.0, 0.6, 0.5, 0.45, 8);
-            m.at(shift(0.0, 0.95, -0.2) * Mat4::from_rotation_x(-0.5));
-            m.paint(HULL);
-            m.zbox(0.0, 0.0, -0.9, 0.34, 0.3, 2.6, 1.0, 1.0);
-            m.team(1.0);
-            for z in [-0.5, 0.2, 0.9] {
-                m.zbox(0.0, 0.0, z, 0.52, 0.46, 0.12, 1.0, 1.0);
-            }
-            m.glow(CYAN);
-            m.zbox(0.0, 0.0, 1.7, 0.2, 0.16, 0.03, 1.0, 1.0);
-        }
-        7 => {
-            // Sky Harbor: a mooring mast with docking arms under a gas cell.
-            m.paint(STEEL);
-            m.prism(0.0, 0.0, 0.0, 1.0, 0.9, 0.2, 8);
-            m.paint(HULL);
-            m.prism(0.0, 0.2, 0.0, 0.3, 0.22, 1.6, 6);
-            m.paint(SAND);
-            m.ball(0.0, 2.3, 0.0, 0.62, 0.5, 0.62, 8, 0.0);
-            m.team(1.0);
-            m.prism(0.0, 2.25, 0.0, 0.64, 0.64, 0.1, 8);
-            for k in 0..3 {
-                m.at(turn(k, 3));
-                m.paint(STEEL);
-                m.slab(0.75, 1.2, 0.0, 1.0, 0.08, 0.22);
-                m.glow(CYAN);
-                m.slab(1.25, 1.28, 0.0, 0.12, 0.04, 0.22);
-            }
-        }
-        _ => {
-            // Phase Lab: a crystal held in three claws.
-            m.paint(STEEL);
-            m.prism(0.0, 0.0, 0.0, 1.0, 0.9, 0.2, 6);
-            m.team(1.0);
-            m.prism(0.0, 0.2, 0.0, 0.75, 0.75, 0.07, 6);
-            m.glow(VIOLET);
-            m.prism(0.0, 1.0, 0.0, 0.0, 0.5, 0.7, 4);
-            m.prism(0.0, 1.7, 0.0, 0.5, 0.0, 0.9, 4);
-            m.paint(IRON);
-            for k in 0..3 {
-                m.at(turn(k, 3));
-                m.taper(0.7, 0.2, 0.0, 0.2, 1.0, 0.25, 0.4, 0.4);
-            }
-        }
-    }
-    m.home();
-}
-
-/// A soldier `s` times the usual size: legs, a torso in the owner's colour, arms and a head.
-fn figure(m: &mut Build, s: f32) {
-    m.paint(DARK);
-    m.slab(-0.07 * s, 0.0, 0.0, 0.09 * s, 0.26 * s, 0.1 * s);
-    m.slab(0.07 * s, 0.0, 0.0, 0.09 * s, 0.26 * s, 0.1 * s);
-    m.team(1.0);
-    m.slab(0.0, 0.26 * s, 0.0, 0.26 * s, 0.26 * s, 0.15 * s);
-    m.paint(IRON);
-    m.slab(-0.17 * s, 0.3 * s, 0.0, 0.07 * s, 0.2 * s, 0.08 * s);
-    m.slab(0.17 * s, 0.3 * s, 0.0, 0.07 * s, 0.2 * s, 0.08 * s);
-    m.paint(HULL);
-    m.prism(0.0, 0.53 * s, 0.0, 0.085 * s, 0.085 * s, 0.13 * s, 6);
+pub fn building(b: usize, kind: usize) -> Model {
+    let mut m = Kit::new();
+    buildings::build(&mut m, b, kind);
+    m.done(b != 11)
 }
 
 /// Unit `u` (in `galaxy_sim::U` order).
-pub fn unit(u: usize) -> Mesh {
-    let mut m = Build::new();
-    match u {
-        0 => {
-            // Trooper.
-            figure(&mut m, 1.0);
-            m.paint(DARK);
-            m.zbox(0.17, 0.4, 0.0, 0.045, 0.05, 0.32, 1.0, 1.0);
-        }
-        1 => {
-            // Lancer: a launcher over the shoulder.
-            figure(&mut m, 1.0);
-            m.paint(STEEL);
-            m.zbox(0.15, 0.58, -0.25, 0.09, 0.09, 0.6, 1.0, 1.0);
-            m.paint(HAZARD);
-            m.zbox(0.15, 0.58, 0.35, 0.12, 0.12, 0.08, 1.0, 1.0);
-        }
-        2 => {
-            // Walker: a cabin on two bent legs.
-            for s in [-0.22, 0.22] {
-                m.paint(IRON);
-                m.taper(s, 0.0, 0.05, 0.14, 0.3, 0.3, 1.0, 0.6);
-                m.slab(s, 0.3, -0.05, 0.1, 0.25, 0.12);
-                m.paint(DARK);
-                m.zbox(s * 1.4, 0.62, 0.25, 0.08, 0.08, 0.4, 1.0, 1.0);
-            }
-            m.paint(HULL);
-            m.slab(0.0, 0.5, 0.0, 0.5, 0.3, 0.6);
-            m.team(1.0);
-            m.slab(0.0, 0.8, -0.05, 0.4, 0.08, 0.4);
-            m.glow(CYAN);
-            m.slab(0.0, 0.6, 0.31, 0.3, 0.1, 0.02);
-        }
-        3 => {
-            // Breaker: a tracked ram.
-            m.paint(DARK);
-            m.slab(-0.3, 0.0, 0.0, 0.16, 0.22, 0.9);
-            m.slab(0.3, 0.0, 0.0, 0.16, 0.22, 0.9);
-            m.paint(STEEL);
-            m.taper(0.0, 0.12, 0.0, 0.5, 0.3, 0.85, 0.9, 0.8);
-            m.team(1.0);
-            m.slab(0.0, 0.42, -0.1, 0.36, 0.14, 0.4);
-            m.paint(HAZARD);
-            m.at(shift(0.0, 0.25, 0.42) * forward());
-            m.prism(0.0, 0.0, 0.0, 0.26, 0.04, 0.42, 6);
-        }
-        4 => {
-            // Ranger: taller, a pack and a long rifle.
-            figure(&mut m, 1.2);
-            m.paint(IRON);
-            m.slab(0.0, 0.34, -0.14, 0.22, 0.26, 0.1);
-            m.prism(0.08, 0.6, -0.14, 0.012, 0.012, 0.4, 4);
-            m.team_glow();
-            m.slab(0.0, 0.69, 0.1, 0.14, 0.04, 0.02);
-            m.paint(DARK);
-            m.zbox(0.2, 0.48, -0.05, 0.045, 0.05, 0.5, 1.0, 1.0);
-        }
-        5 => {
-            // Leviathan: a great four-legged hull with a gun on its back.
-            m.paint(0x3F6F78);
-            m.ball(0.0, 0.8, 0.0, 0.55, 0.4, 0.82, 8, 0.0);
-            m.paint(IRON);
-            for (x, z) in [(-0.4, -0.45), (0.4, -0.45), (-0.4, 0.45), (0.4, 0.45)] {
-                m.taper(x, 0.0, z, 0.22, 0.65, 0.22, 0.7, 0.7);
-            }
-            m.paint(HULL);
-            m.slab(0.0, 0.72, 0.75, 0.36, 0.26, 0.36);
-            m.glow(CYAN);
-            m.slab(0.0, 0.85, 0.93, 0.26, 0.06, 0.02);
-            m.team(1.0);
-            m.slab(0.0, 1.14, -0.1, 0.5, 0.1, 0.8);
-            m.paint(DARK);
-            m.zbox(0.0, 1.3, -0.1, 0.11, 0.11, 0.7, 1.0, 1.0);
-        }
-        6 => {
-            // Strider: three stilts under a cargo pod.
-            m.paint(STEEL);
-            for (x, z) in [(0.0, 0.3), (-0.26, -0.16), (0.26, -0.16)] {
-                m.taper(x, 0.0, z, 0.07, 0.72, 0.07, 0.5, 0.5);
-            }
-            m.team(1.0);
-            m.slab(0.0, 0.58, 0.0, 0.26, 0.16, 0.26);
-            m.paint(SAND);
-            m.prism(0.0, 0.74, 0.0, 0.26, 0.2, 0.2, 6);
-            m.glow(WARM);
-            m.slab(0.0, 0.8, 0.22, 0.1, 0.05, 0.02);
-        }
-        7 => {
-            // Frost Guard: heavy armour behind a tower shield.
-            figure(&mut m, 1.5);
-            m.paint(ICE);
-            m.slab(-0.14, 0.08, 0.2, 0.42, 0.66, 0.05);
-            m.glow(CYAN);
-            m.slab(-0.14, 0.5, 0.23, 0.3, 0.05, 0.02);
-        }
-        8 => {
-            // Titan: a siege mech, cannon for each arm.
-            m.paint(IRON);
-            m.slab(-0.25, 0.0, 0.0, 0.22, 0.6, 0.3);
-            m.slab(0.25, 0.0, 0.0, 0.22, 0.6, 0.3);
-            m.paint(DARK);
-            m.slab(0.0, 0.6, 0.0, 0.6, 0.15, 0.35);
-            m.paint(HULL);
-            m.taper(0.0, 0.75, 0.0, 0.6, 0.6, 0.45, 1.3, 1.1);
-            m.glow(LAVA);
-            m.slab(0.0, 0.98, 0.25, 0.18, 0.18, 0.02);
-            m.slab(0.0, 1.38, 0.2, 0.2, 0.07, 0.1);
-            for s in [-0.54, 0.54] {
-                m.team(1.0);
-                m.slab(s, 1.15, 0.0, 0.3, 0.25, 0.4);
-                m.paint(DARK);
-                m.slab(s, 0.75, 0.1, 0.16, 0.4, 0.18);
-                m.zbox(s, 0.8, 0.19, 0.1, 0.1, 0.55, 1.0, 1.0);
-            }
-        }
-        9 => {
-            // Reaver: low, spined, many of them.
-            m.paint(0x4B5A3A);
-            m.ball(0.0, 0.16, 0.0, 0.17, 0.12, 0.27, 6, 0.0);
-            m.team(1.0);
-            m.taper(0.0, 0.24, -0.05, 0.08, 0.18, 0.3, 0.3, 0.2);
-            m.paint(DARK);
-            for (x, z) in [(-0.2, -0.12), (0.2, -0.12), (-0.2, 0.14), (0.2, 0.14)] {
-                m.taper(x, 0.0, z, 0.05, 0.2, 0.05, 2.0, 1.0);
-            }
-            m.glow(ACID);
-            m.ball(0.0, 0.2, 0.25, 0.07, 0.06, 0.06, 6, 0.0);
-        }
-        10 => {
-            // Sentinel: a hovering drone.
-            m.paint(HULL);
-            m.ball(0.0, 0.5, 0.0, 0.2, 0.16, 0.2, 8, 0.0);
-            m.team(1.0);
-            m.prism(0.0, 0.47, 0.0, 0.3, 0.3, 0.05, 8);
-            m.glow(CYAN);
-            m.prism(0.0, 0.26, 0.0, 0.05, 0.12, 0.08, 6);
-            m.paint(DARK);
-            m.zbox(0.0, 0.46, 0.18, 0.05, 0.05, 0.24, 1.0, 1.0);
-        }
-        11 => {
-            // Dart: a small arrowhead.
-            m.paint(HULL);
-            m.zbox(0.0, 0.0, -0.35, 0.22, 0.16, 0.4, 1.0, 1.0);
-            m.zbox(0.0, 0.0, 0.05, 0.22, 0.16, 0.6, 0.1, 0.2);
-            m.paint(GLASS);
-            m.zbox(0.0, 0.09, -0.05, 0.12, 0.08, 0.3, 0.5, 0.3);
-            m.team(1.0);
-            for s in [-1.0, 1.0] {
-                m.at(shift(s * 0.3, 0.0, -0.2) * Mat4::from_rotation_y(s * 0.5));
-                m.slab(0.0, -0.02, 0.0, 0.5, 0.04, 0.26);
-            }
-            m.home();
-            m.glow(CYAN);
-            m.zbox(0.0, 0.0, -0.38, 0.16, 0.11, 0.03, 1.0, 1.0);
-        }
-        12 => {
-            // Hauler: a fat hold between two engine pods.
-            m.paint(STEEL);
-            m.zbox(0.0, 0.0, -0.7, 0.6, 0.5, 1.1, 1.0, 1.0);
-            m.paint(HULL);
-            m.zbox(0.0, 0.0, 0.4, 0.6, 0.5, 0.36, 0.6, 0.5);
-            m.glow(CYAN);
-            m.zbox(0.0, 0.1, 0.72, 0.26, 0.08, 0.06, 1.0, 1.0);
-            m.team(1.0);
-            m.slab(0.0, 0.25, -0.15, 0.62, 0.05, 0.7);
-            for s in [-0.42, 0.42] {
-                m.paint(IRON);
-                m.zbox(s, -0.08, -0.85, 0.22, 0.24, 0.55, 1.0, 1.0);
-                m.glow(CYAN);
-                m.zbox(s, -0.08, -0.88, 0.15, 0.16, 0.03, 1.0, 1.0);
-            }
-        }
-        13 => {
-            // Corvette: a lean gunship.
-            m.paint(HULL);
-            m.zbox(0.0, 0.0, -0.9, 0.36, 0.3, 1.3, 1.0, 1.0);
-            m.zbox(0.0, 0.0, 0.4, 0.36, 0.3, 0.7, 0.2, 0.3);
-            m.paint(GLASS);
-            m.zbox(0.0, 0.18, -0.1, 0.2, 0.1, 0.36, 0.6, 0.4);
-            m.team(1.0);
-            m.slab(0.0, 0.15, -0.7, 0.05, 0.34, 0.5);
-            for s in [-0.28, 0.28] {
-                m.paint(STEEL);
-                m.zbox(s, -0.03, -0.8, 0.2, 0.13, 0.9, 0.6, 0.6);
-                m.paint(DARK);
-                m.zbox(s, -0.03, 0.1, 0.06, 0.06, 0.5, 1.0, 1.0);
-            }
-            m.glow(CYAN);
-            m.zbox(0.0, 0.0, -0.93, 0.26, 0.2, 0.03, 1.0, 1.0);
-        }
-        14 => {
-            // Bomber: a broad wing hung with ordnance.
-            m.paint(STEEL);
-            m.zbox(0.0, 0.0, -0.5, 0.4, 0.26, 1.0, 1.0, 1.0);
-            m.zbox(0.0, 0.0, 0.5, 0.4, 0.26, 0.4, 0.4, 0.5);
-            for s in [-1.0, 1.0] {
-                m.paint(IRON);
-                m.slab(s * 0.7, -0.05, -0.1, 1.0, 0.08, 0.7);
-                m.team(1.0);
-                m.slab(s * 1.22, -0.07, -0.1, 0.1, 0.12, 0.8);
-                m.paint(HAZARD);
-                m.zbox(s * 0.45, -0.15, -0.3, 0.14, 0.14, 0.5, 0.3, 0.3);
-                m.zbox(s * 0.85, -0.15, -0.3, 0.14, 0.14, 0.5, 0.3, 0.3);
-                m.glow(CYAN);
-                m.zbox(s * 0.11, 0.0, -0.53, 0.15, 0.17, 0.03, 1.0, 1.0);
-            }
-        }
-        15 => {
-            // Cruiser: a ship of the line with a bridge and turrets.
-            m.paint(HULL);
-            m.zbox(0.0, 0.0, -1.4, 0.6, 0.45, 2.0, 1.0, 1.0);
-            m.zbox(0.0, 0.0, 0.6, 0.6, 0.45, 1.1, 0.25, 0.35);
-            m.paint(STEEL);
-            m.slab(0.0, 0.22, -0.9, 0.4, 0.3, 0.7);
-            m.glow(CYAN);
-            m.slab(0.0, 0.4, -0.54, 0.3, 0.07, 0.02);
-            m.team(1.0);
-            m.slab(0.0, 0.225, 0.15, 0.25, 0.03, 0.9);
-            for s in [-1.0, 1.0] {
-                m.team(0.9);
-                m.zbox(s * 0.36, 0.0, -1.0, 0.14, 0.3, 1.2, 1.0, 0.6);
-                m.paint(IRON);
-                m.zbox(s * 0.2, 0.0, -1.62, 0.26, 0.32, 0.25, 1.0, 1.0);
-                m.glow(CYAN);
-                m.zbox(s * 0.2, 0.0, -1.65, 0.18, 0.22, 0.03, 1.0, 1.0);
-            }
-            for z in [0.0, 0.45] {
-                m.paint(DARK);
-                m.prism(0.0, 0.225, z, 0.13, 0.11, 0.1, 6);
-                m.zbox(0.0, 0.29, z, 0.05, 0.05, 0.34, 1.0, 1.0);
-            }
-        }
-        16 => {
-            // Dreadnought: the flagship.
-            m.paint(STEEL);
-            m.zbox(0.0, 0.0, -2.2, 1.1, 0.6, 3.0, 1.0, 1.0);
-            m.paint(HULL);
-            m.zbox(0.0, 0.0, 0.8, 1.1, 0.6, 1.8, 0.15, 0.3);
-            m.slab(0.0, 0.3, -1.6, 0.7, 0.3, 1.6);
-            m.paint(STEEL);
-            m.slab(0.0, 0.6, -1.4, 0.4, 0.35, 0.8);
-            m.glow(CYAN);
-            m.slab(0.0, 0.8, -0.99, 0.3, 0.08, 0.02);
-            m.team(1.0);
-            m.slab(0.0, 0.3, 0.0, 0.3, 0.04, 1.6);
-            m.paint(IRON);
-            m.zbox(0.0, -0.4, -1.6, 0.4, 0.3, 2.2, 0.5, 0.4);
-            for s in [-1.0, 1.0] {
-                m.team(0.9);
-                m.zbox(s * 0.62, 0.0, -1.8, 0.16, 0.4, 2.4, 1.0, 0.5);
-                m.glow(WARM);
-                m.zbox(s * 0.71, 0.08, -1.4, 0.02, 0.05, 1.4, 1.0, 1.0);
-                for z in [-0.4, 0.1, 0.6] {
-                    m.paint(DARK);
-                    m.prism(s * 0.32, 0.3, z, 0.14, 0.12, 0.12, 6);
-                    m.zbox(s * 0.32, 0.38, z, 0.05, 0.05, 0.36, 1.0, 1.0);
-                }
-            }
-            for x in [-0.36, 0.0, 0.36] {
-                m.paint(IRON);
-                m.zbox(x, 0.0, -2.5, 0.3, 0.4, 0.32, 1.0, 1.0);
-                m.glow(CYAN);
-                m.zbox(x, 0.0, -2.53, 0.22, 0.28, 0.03, 1.0, 1.0);
-            }
-        }
-        17 => {
-            // Seeder: a habitat globe in a ring, with sails.
-            m.paint(HULL);
-            m.ball(0.0, 0.0, 0.3, 0.5, 0.5, 0.5, 8, 0.0);
-            m.paint(STEEL);
-            m.zbox(0.0, 0.0, -0.9, 0.3, 0.3, 1.0, 1.0, 1.0);
-            m.paint(IRON);
-            m.zbox(0.0, 0.0, -1.15, 0.3, 0.3, 0.25, 1.5, 1.5);
-            m.glow(CYAN);
-            m.zbox(0.0, 0.0, -1.18, 0.22, 0.22, 0.03, 1.0, 1.0);
-            m.paint(GLASS);
-            m.slab(-0.75, -0.02, -0.5, 0.8, 0.03, 0.4);
-            m.slab(0.75, -0.02, -0.5, 0.8, 0.03, 0.4);
-            m.team(1.0);
-            m.at(shift(0.0, 0.0, 0.3) * forward());
-            m.prism(0.0, -0.06, 0.0, 0.68, 0.68, 0.12, 10);
-        }
-        18 => {
-            // Stormwing: twin hulls and forward-swept wings.
-            for s in [-1.0, 1.0] {
-                m.home();
-                m.paint(HULL);
-                m.zbox(s * 0.25, 0.0, -0.6, 0.18, 0.18, 1.2, 1.0, 1.0);
-                m.zbox(s * 0.25, 0.0, 0.6, 0.18, 0.18, 0.5, 0.2, 0.2);
-                m.glow(CYAN);
-                m.zbox(s * 0.25, 0.0, -0.63, 0.13, 0.13, 0.03, 1.0, 1.0);
-                m.paint(HAZARD);
-                m.zbox(s * 0.25, -0.14, -0.2, 0.1, 0.1, 0.5, 0.3, 0.3);
-                m.team(1.0);
-                m.at(shift(s * 0.62, 0.0, -0.1) * Mat4::from_rotation_y(-s * 0.45));
-                m.slab(0.0, -0.03, 0.0, 0.7, 0.06, 0.34);
-            }
-            m.home();
-            m.paint(STEEL);
-            m.slab(0.0, -0.05, -0.3, 0.5, 0.1, 0.6);
-        }
-        _ => {
-            // Phantom: a dark blade edged with light.
-            m.paint(DARK);
-            m.zbox(0.0, 0.0, -0.2, 1.0, 0.14, 1.2, 0.05, 0.4);
-            m.zbox(0.0, 0.0, -0.6, 0.6, 0.14, 0.4, 1.67, 1.0);
-            m.paint(IRON);
-            m.zbox(0.0, 0.1, -0.4, 0.22, 0.12, 0.8, 0.3, 0.4);
-            m.team(1.0);
-            m.zbox(0.0, 0.17, -0.3, 0.07, 0.03, 0.45, 1.0, 1.0);
-            m.glow(VIOLET);
-            m.zbox(0.0, 0.0, -0.63, 0.44, 0.09, 0.03, 1.0, 1.0);
-            m.slab(-0.3, 0.07, -0.25, 0.04, 0.012, 0.4);
-            m.slab(0.3, 0.07, -0.25, 0.04, 0.012, 0.4);
-        }
-    }
-    m.done()
+pub fn unit(u: usize) -> Model {
+    let mut m = Kit::new();
+    units::build(&mut m, u);
+    m.done(u < 13)
 }
 
-/// The foundation a colony stands on: ten units across its top, which sits at y = 0.
-pub fn pad() -> Mesh {
-    let mut m = Build::new();
+/// The ground a building stands on: a round slab whose top sits at y = 0, with a kerb in its
+/// owner's colour, lights running round it and a skirt sunk into the world.
+pub fn plot() -> Model {
+    let mut m = Kit::new();
     m.paint(CONCRETE);
-    m.prism(0.0, -3.0, 0.0, 9.0, 10.2, 3.0, 28);
-    m.paint(0x39424D);
-    m.annulus(0.01, 0.0, 9.9, 28);
-    m.paint(0x4C5663);
-    m.annulus(0.02, 3.3, 3.42, 28);
-    m.annulus(0.02, 6.6, 6.72, 28);
-    m.team(0.85);
-    m.annulus(0.02, 9.25, 9.6, 28);
-    m.glow(CYAN);
-    for k in 0..14 {
-        m.at(turn(k, 14));
-        m.slab(9.95, -0.05, 0.0, 0.16, 0.12, 0.3);
-    }
-    m.done()
+    m.lathe(0.0, 0.0, 0.0, &[(1.4, -0.6), (1.82, -0.14), (1.82, 0.02), (1.74, 0.07), (1.62, 0.07), (1.62, 0.0), (0.0, 0.0)], 32);
+    m.paint(SLATE);
+    m.band(0.0, -0.3, 0.0, 1.66, 1.86, 0.1, 32);
+    m.team(0.9);
+    m.band(0.0, -0.1, 0.0, 1.82, 1.86, 0.07, 32);
+    m.round(8, |m, k| {
+        m.team_glow(RUN + k as f32 / 8.0 * 0.95);
+        m.chip(1.68, 0.07, 0.0, 0.08, 0.03, 0.2);
+    });
+    m.done(false)
 }
 
 /// A drop pod, falling foot first.
-pub fn pod() -> Mesh {
-    let mut m = Build::new();
-    m.paint(IRON);
-    m.prism(0.0, 0.0, 0.0, 0.2, 0.3, 0.5, 6);
+pub fn pod() -> Model {
+    let mut m = Kit::new();
+    m.metal(IRON);
+    m.lathe(0.0, 0.0, 0.0, &[(0.0, 0.0), (0.16, 0.0), (0.3, 0.22), (0.3, 0.6), (0.2, 0.86), (0.0, 0.92)], 8);
     m.team(1.0);
-    m.prism(0.0, 0.5, 0.0, 0.3, 0.1, 0.25, 6);
-    m.glow(WARM);
-    m.prism(0.0, -0.06, 0.0, 0.15, 0.15, 0.06, 6);
-    m.done()
+    m.band(0.0, 0.36, 0.0, 0.28, 0.32, 0.14, 8);
+    m.paint(HAZARD);
+    m.band(0.0, 0.6, 0.0, 0.26, 0.31, 0.04, 8);
+    m.round(4, |m, _| {
+        m.metal(STEEL);
+        m.wing(v(0.28, 0.6, 0.0), v(0.28, 0.25, 0.0), v(0.5, 0.95, 0.0), v(0.46, 0.7, 0.0), 0.04);
+        m.glow(WARM, STEADY);
+        m.chip(0.2, -0.02, 0.0, 0.08, 0.03, 0.08);
+    });
+    m.glow(WARM, STEADY);
+    m.with(Mat4::from_rotation_x(PI), |m| {
+        m.flame(0.0, 0.0, 0.0, 0.2, 1.1, 1.0);
+    });
+    m.halo(0.0, -0.1, 0.0, 0.5, 0.6);
+    m.done(false)
+}
+
+/// Salvage: a scorched capsule lying in the dent it made, its core alight.
+pub fn cache() -> Model {
+    let mut m = Kit::new();
+    m.paint(DARK);
+    m.torus(0.0, -0.02, 0.0, 0.66, 0.11, 14, 6);
+    m.with(Mat4::from_rotation_z(0.42), |m| {
+        m.metal(IRON);
+        m.lathe(0.0, -0.12, 0.0, &[(0.0, 0.0), (0.26, 0.04), (0.4, 0.3), (0.4, 0.62), (0.3, 0.7), (0.0, 0.7)], 8);
+        m.paint(HAZARD);
+        m.band(0.0, 0.2, 0.0, 0.4, 0.44, 0.1, 8);
+        m.metal(GOLD);
+        m.band(0.0, 0.5, 0.0, 0.3, 0.43, 0.07, 8);
+        m.glow(WARM, BREATHE);
+        m.ball(0.0, 0.58, 0.0, 0.26, 0.2, 0.26, 10, 0.0);
+        m.halo(0.0, 0.7, 0.0, 1.0, 0.8);
+    });
+    m.done(true)
 }
 
 #[cfg(test)]
@@ -954,18 +812,25 @@ mod tests {
 
     #[test]
     fn every_model_is_a_sound_mesh() {
-        let mut all: Vec<Mesh> = (0..13).map(|b| building(b, 0)).collect();
-        all.extend((0..9).map(|k| building(12, k)));
-        all.extend((0..20).map(unit));
-        all.push(pad());
-        all.push(pod());
-        for (v, i) in &all {
-            assert!(v.len() > 20 && i.len() % 3 == 0);
-            assert!(i.iter().all(|&k| (k as usize) < v.len()));
-            for p in v {
-                assert!(p.iter().all(|f| f.is_finite()));
-                let n = (p[3] * p[3] + p[4] * p[4] + p[5] * p[5]).sqrt();
-                assert!((n - 1.0).abs() < 1e-3);
+        let mut all: Vec<Model> = (0..17).map(|b| building(b, 0)).collect();
+        all.extend((0..9).map(|k| building(16, k)));
+        all.extend((0..25).map(unit));
+        all.push(plot());
+        for (which, model) in all.iter().enumerate() {
+            assert!(model.len() <= 8 && model[0].skin == Skin::Solid);
+            for part in model {
+                let (v, i) = &part.mesh;
+                assert!(v.len() >= 3 && !i.is_empty() && i.len() % 3 == 0);
+                assert!(i.iter().all(|&k| (k as usize) < v.len()));
+                // Every face is wound to be seen from the side its normals point to.
+                let at = |k: u32, o: usize| Vec3::from_slice(&v[k as usize][o..o + 3]);
+                let wrong = i.chunks(3).filter(|t| (at(t[1], 0) - at(t[0], 0)).cross(at(t[2], 0) - at(t[0], 0)).dot(at(t[0], 3) + at(t[1], 3) + at(t[2], 3)) < -1e-5).count();
+                assert!(part.skin == Skin::Glow || wrong == 0, "model {which}: {wrong} of {} faces inside out", i.len() / 3);
+                for p in v {
+                    assert!(p.iter().all(|f| f.is_finite()));
+                    let n = (p[3] * p[3] + p[4] * p[4] + p[5] * p[5]).sqrt();
+                    assert!((n - 1.0).abs() < 1e-3);
+                }
             }
         }
     }
