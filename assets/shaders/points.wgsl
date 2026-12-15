@@ -1,6 +1,6 @@
 // Generated from shaders/points.wgsl by src/shaderpp.rs. Edit the source, not this file.
 // ---- lib/noise.wgsl
-// Twin of crates/cosmos_core/src/noise.rs: the same values with the same f32 steps.
+// Twin of crates/galaxy_core/src/noise.rs: the same values with the same f32 steps.
 // pcg(0) == 129708002u and pcg(1) == 2831084092u.
 
 fn pcg(v: u32) -> u32 {
@@ -96,7 +96,7 @@ fn finish(hdr: vec3<f32>, exposure: f32, px: vec2<f32>) -> vec3<f32> {
     let d = (pixel_hash(px, 11u) + pixel_hash(px, 23u) - 1.0) / 255.0;
     return to_linear(clamp(mapped + vec3<f32>(d), vec3<f32>(0.0), vec3<f32>(1.0)));
 }
-// Screen-facing star points (crates/cosmos_core/src/billboard.rs builds the quads).
+// Screen-facing star points (crates/galaxy_core/src/billboard.rs builds the quads).
 // The corner colour carries the star's light; the quad's uv locates the centre.
 
 fn mesh(in: MeshInput) -> vec4<f32> {

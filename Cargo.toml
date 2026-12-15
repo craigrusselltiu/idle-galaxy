@@ -1,6 +1,6 @@
 [package]
-name = "cosmos"
-version = "0.2.0"
+name = "idle_galaxy"
+version = "0.7.0"
 edition = "2024"
 publish = false
 
@@ -10,23 +10,17 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 fowlr = { path = "fowlr/crates/fowlr" }
-cosmos_core = { path = "crates/cosmos_core" }
-cosmos_proto = { path = "crates/cosmos_proto" }
+galaxy_core = { path = "crates/galaxy_core" }
+galaxy_sim = { path = "crates/galaxy_sim" }
 serde_json = "1"
 web-time = "1"
-# Pilots are Nostr keys; their logbooks and whereabouts are signed events.
-k256 = { version = "0.13", default-features = false, features = ["schnorr", "std"] }
-sha2 = "0.10"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-wasm-bindgen = "=0.2.130"
-# k256 reaches for getrandom; in a browser it reads the page's crypto.
-getrandom = { version = "0.2", features = ["js"] }
-web-sys = { version = "0.3", features = ["Window", "Document", "Location", "History", "Storage", "UrlSearchParams", "VisibilityState", "Crypto", "WebSocket", "MessageEvent", "CloseEvent", "BinaryType"] }
+web-sys = { version = "0.3", features = ["Window", "Storage"] }
 
 [workspace]
 resolver = "3"
-members = ["crates/cosmos_core", "crates/cosmos_proto", "web"]
+members = ["crates/galaxy_core", "crates/galaxy_sim", "web"]
 # The engine checkout has its own workspace.
 exclude = ["fowlr"]
 
@@ -39,8 +33,11 @@ incremental = true
 [profile.dev.package."*"]
 opt-level = 3
 
-# Generation and noise run every frame; keep them fast while the game reloads.
-[profile.dev.package.cosmos_core]
+# Generation, mesh building and the rules run every frame; keep them fast while the game reloads.
+[profile.dev.package.galaxy_core]
+opt-level = 3
+
+[profile.dev.package.galaxy_sim]
 opt-level = 3
 
 [dev-dependencies]

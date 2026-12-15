@@ -1,226 +1,244 @@
-# Cosmos specification
+# Idle Galaxy
 
-Cosmos is a whole galaxy you can fly through, from a view of its spiral arms down to the
-grass on a planet, with no loading screens. It is a native game built on the Fowlr engine.
-A shared online layer, the **Frontier**, lets players name what they discover, claim
-planets, build bases that produce resources over real time, and see each other fly.
+A single-player real-time strategy game. You start on one Terran world in a cluster of about
+thirty star systems, build it up, raise troops and ships, trade with the friendly, raid and
+take the worlds of the hostile, and win by taking every hostile capital. Colonies keep
+working while the game is closed, salvage falls from the sky for whoever is watching, and a
+cluster won earns stars that make the next one go faster.
 
-Each section is marked **Built** or **Planned**. A feature not described here is not in the
-game.
+## The cluster
 
-## 1. Pillars
+- One seed makes the whole map: the home system and the charted systems within 120 light
+  years of it, each with its planets. The home world is always Terran.
+- Three factions hold a capital each and the systems around it: Vorn Hegemony and Nyx
+  Syndicate are hostile, Aurel Combine is not. Drifters (hostile) hold scattered camps, Free
+  Ports (friendly) hold scattered ports. The rest is unclaimed.
+- A hostile faction is marked with a red skull wherever it is named, a friendly one with a
+  green trade mark. Hostile factions raid you. Friendly ones trade, until you attack one:
+  then it turns hostile for good.
+- Nine kinds of world: Terran, Ocean, Desert, Frozen, Lava, Toxic, Barren, Gas giant, Ice
+  giant. A kind sets how well a world yields each resource, what ground its buildings need,
+  and which special building and unit it has.
 
-1. **One continuous zoom.** Galaxy, star system, planet and surface are one camera moving
-   through scales. Nothing pops, fades to black or loads.
-2. **It looks unreal and runs smoothly.** Every pass is chosen for its look per millisecond.
-   Target: 60 fps or better at 2560x1440 on an RTX 3060, measured, not assumed.
-3. **Every place is real and permanent.** The universe comes from one seed. A place has an
-   address, and the same address shows the same place on every machine, forever.
-4. **A reason to come back.** Bases produce while you are away; storage fills; upgrades
-   finish on timers; other players change the map.
+## Resources
 
-## 2. Scales and the camera
+Ore, food and energy, in one bank shared by all your colonies. Storage is limited (Depots
+raise it); production stops at the limit. Windfalls (loot, goal rewards, salvage, what was
+made while away) are banked whole, over the limit if need be, and nothing more is made
+until the bank is back under it. Command gives a small income of everything on any world,
+so no start can stall.
 
-Built for the galaxy, system and planet scales. The surface scale is Planned.
+## Buildings
 
-| Scale | Unit in game code | What you see | Origin of the camera frame |
-|---|---|---|---|
-| Galaxy | light year | The disc, arms, dust lanes, nearby stars as points | Galaxy centre |
-| System | astronomical unit | The star as a sphere, orbits, planets as discs then spheres | The star |
-| Planet | kilometre | The planet with atmosphere, clouds, rings and moons | The planet's centre |
-| Surface | metre | Terrain, sky, sun, weather | A point on the surface, re-anchored as you move |
+One colony a world, one building of each kind, raised a level at a time. A colony builds one
+thing at a time. Command's level caps every other building, and a building is not shown at
+all until Command is high enough to raise it.
 
-- Positions are `f64` in game code. Every frame the renderer gets positions relative to the
-  camera as `f32`, so precision is the same at every scale.
-- The camera has a **focus** (an object or a point) and a **distance**. Zooming changes the
-  distance on a logarithmic scale; one wheel notch is the same proportion at every scale.
-- Moving between scales re-anchors the frame when the camera is close enough that the child
-  object fills a set share of the view. The re-anchor changes no pixel.
-- Camera motion uses critically damped springs: no linear tweens, no overshoot, no snap.
-  Travel to a far target follows a path that pulls back to show both ends, then dives.
+A new building goes wherever on the world you put it: drag its tile onto the globe and let
+go. There is no pad and there are no set spots. The ground under it is checked against what
+that kind of world needs (the table below) and it must keep clear of its neighbours; the
+ring under it is green where it can stand and red where it cannot, and the clouds part
+while you carry it. It lands with a bounce and builds where it stands. Upgrades are a click
+on the tile. Rivals' buildings, and yours if you click the tile and then the ground, follow
+the same rules. The Bastion alone has no ground: it hangs over the Command.
 
-## 3. The universe
-
-Built, except moons (Planned).
-
-- **Seed.** One 64-bit seed for the galaxy. Every value below is a pure function of the seed
-  and an address, using a fixed hash (no platform random source), so it is identical on every
-  machine and in every copy of the Frontier.
-- **Galaxy.** A barred spiral about 100,000 light years across: a bulge, a bar, four
-  logarithmic arms, a thin disc and a halo. A density function gives the star count of any
-  cube of space.
-- **Sectors.** Space is cut into cubes 64 light years on a side. A sector's stars are
-  generated from its coordinates when the camera comes near, and dropped when it leaves.
-- **Stars.** Class O, B, A, F, G, K, M, white dwarf, neutron star and black hole, weighted
-  toward what looks good while keeping the real order of frequency. Class sets colour,
-  radius, brightness and the number and kind of planets.
-- **Planets.** Up to nine per star, each with an orbit, a day length, an axial tilt, and a
-  type: terran, ocean, desert, arctic, lava, toxic, barren, gas giant or ice giant. Type sets
-  the terrain, palette, atmosphere, clouds, rings and resources. Planets can have moons.
-- **Addresses.** `SSSS-SSSS-II[-P]`: eight base-32 letters for the sector, two for the star
-  and the planet's number from 1, such as `11YR-021E-01-4`. Reading one forgives case and
-  look-alike letters (`O` for `0`, `I` and `L` for `1`, `U` for `V`). `C` copies the address
-  of the selection (or of where you are), `V` travels to the address on the clipboard, and
-  the inspector shows it with a Copy button.
-
-## 4. Rendering
-
-Built: sky, stars, bodies and atmosphere, and a final pass with lens fringing, vignette and
-grain. Planned: glow, bloom, lens flare, surface terrain. Everything is drawn by Cosmos's own WGSL shaders through Fowlr's game meshes,
-offscreen layers and final pass. The engine is not changed.
-
-| Pass | What it draws | Notes |
+| Building | Command | Does |
 |---|---|---|
-| Sky | Galaxy volume, background stars, nebulae | Full-screen, ray-marched, at reduced resolution when far from the galaxy |
-| Stars | Nearby stars as camera-facing glows | One mesh rebuilt each frame from the visible sector stars |
-| Bodies | Stars, planets, moons, rings, terrain | Camera-relative meshes, reversed depth |
-| Atmosphere | Rayleigh and Mie scattering, aerial perspective | Reads the bodies' depth |
-| Glow | Bright parts only, at quarter resolution | Feeds the bloom chain |
-| Bloom | Several downsample and upsample stages | Offscreen layers sampling the stage before |
-| Final | Bloom, lens flare, exposure, filmic tone curve, grain, vignette | Fowlr's one final pass; the interface draws after it |
+| Command | | Unlocks buildings and levels, small income |
+| Mine, Farm, Reactor | 1 | Ore, food, energy (scaled by the world's yields) |
+| Barracks | 1 | Trains troops; its level unlocks them |
+| Depot | 2 | Storage, and with it room for more while you are away |
+| Market | 2 | Opens trade routes; its level raises what a run brings |
+| Shipyard | 2 | Builds ships; its level unlocks them |
+| Turret | 2 | Shoots troops |
+| Battery | 3 | Shoots ships |
+| Shield | 3 | Soaks damage before anything else, recharges |
+| Arc Tower | 3 | Zaps every squad of a landing party at once |
+| Special | 3 | One per kind of world, below |
+| Bastion | 4 | Orbital gun platform |
+| Railgun | 4 | Cracks armor on the ground and big ships in orbit |
+| Frost Tower | 4 | Weakens the attackers' fire |
+| Repair Bay | 4 | Mends the garrison and the towers during a fight |
 
-- **Stars.** Animated surface granulation, limb darkening, a corona and flares; class colour
-  from black-body temperature.
-- **Planets.** Terrain from layered noise on the sphere, the same function on the CPU (for
-  height and collision) and in shaders (for colour and fine detail). Oceans with Fresnel and
-  sun glint, clouds that cast shadows, city lights on the night side of claimed planets,
-  rings with shadows, gas giant bands and storms.
-- **Surface.** A quadtree of terrain patches on the cube-sphere, refined around the camera
-  within a per-frame time budget, so the planet seen from orbit and the ground under your
-  feet are the same mesh.
-- **Day and night.** Planets turn; the sky colour, sunsets and the stars at night all come from
-  the same scattering model.
+| World | Builds on | Special | Gives | Unit |
+|---|---|---|---|---|
+| Terran | Dry land | Academy | Troops train 40% faster | Ranger |
+| Ocean | Open water | Tidal Works | +60% food | Leviathan |
+| Desert | Firm ground | Sun Spire | +80% energy | Strider |
+| Frozen | The ice sheet | Cryo Vault | +4000 storage | Frost Guard |
+| Lava | Solid crust | Deep Forge | +60% ore | Titan |
+| Toxic | Anywhere | Brood Vat | +50% food | Reaver |
+| Barren | Level ground | Mass Driver | Ships build 40% faster | Sentinel |
+| Gas giant | Anywhere | Sky Harbor | +70% energy | Stormwing |
+| Ice giant | Anywhere | Phase Lab | Fleets fly 50% faster | Phantom |
 
-## 5. Sound
+A building that makes a resource the world does not yield is not offered there.
 
-Every sound is synthesised by `tools/sfx/make.py` and committed as Ogg under
-`assets/sounds/`; none is downloaded.
+## Units
 
-- Built: two seamless 64-second ambient beds, deep space and system, that cross-fade with
-  scale. Orbit and surface beds are Planned.
-- Built: interface sounds for hover, select, back, travel and arrival, and Frontier sounds
-  for discovery, claim, build, collect, a finished module and a refusal.
-- `M` mutes and unmutes everything.
-- Planned: travel whoosh whose pitch follows speed; surface wind, footsteps and jetpack.
+A unit is not shown until its Barracks or Shipyard level (and, for a world's own unit, its
+special building) is there. Each has health, damage and a class it does extra damage to.
+Barracks and Shipyard each keep a queue.
 
-## 6. Interface
+| Troop | Does | Ship | Does |
+|---|---|---|---|
+| Trooper | Cheap and steady | Dart | Fighter |
+| Lancer | Cracks armor | Hauler | Carries 12 troops, trades |
+| Medic | Heals troops in battle | Corvette | Hunts fighters |
+| Mortar | Hits every squad at once | Bomber | Bombs towers from orbit |
+| Sapper | Tears down shields | Carrier | Carries 24, mends ships |
+| Walker | Mows down infantry | Jammer | Halves tower fire |
+| Breaker | Levels towers | Cruiser | Ship of the line |
+| | | Dreadnought | Flagship, carries 40 |
+| | | Seeder | Founds a colony |
 
-Built.
+Plus each world's own unit: Ranger (turrets can't reach it), Leviathan (walking fortress),
+Strider (hauls triple loot), Frost Guard (draws enemy fire), Titan (siege mech), Reaver
+(cheap swarm), Sentinel (drone, needs no food), Stormwing (fast heavy bomber), Phantom
+(unseen at first).
 
-- **Breadcrumb** at the top left: Galaxy > Star > Planet (or Deep space). Clicking a crumb
-  travels there.
-- **Inspector** on the right for the selected object: name, class, address, facts,
-  discoverer, owner, resources and actions. It slides in on selection and out on
-  deselection.
-- **Hover labels** on stars and planets. Planets too small to see get a ring marker and a
-  name; markers and labels that would overlap are left out.
-- **Frontier bar** at the top right: your colour and call sign (click it to change it), how
-  many pilots are online, and your five resources. Results of actions appear as a toast
-  above the hints.
-- **Photo mode** (`P`): hides the whole interface until `P` is pressed again.
-- **Help** (`F1`): the controls and how the Frontier works, in one card. It opens by itself
-  on a first run; a click, `F1` or `Esc` closes it.
-- Typography from shipped fonts; one accent colour; motion on every state change, 150 to
-  300 ms, eased.
+## Fleets and battles
 
-### Controls
+- A fleet needs at least one ship, and room aboard for its troops. Missions: Raid (win,
+  load up and come home), Invade (win and keep the world), Colonize, Trade, Reinforce (move
+  units to a world of yours).
+- Colonize: a Seeder founds a colony on an unclaimed world. Its Command sets down on good
+  ground and the rest is yours to place.
+- Trade: cargo ships from a world with a Market fly to a friendly world, load goods and come
+  home, then go again until recalled. A longer run and a higher Market bring more. Troops
+  stay home.
+- A battle is fought in orbit first (ships, Batteries, Bastion, Railgun, Shield), then on
+  the ground (troops, Turrets, Arc Towers, Railgun). Bombers also hit ground defenses from
+  orbit. The attacker can retreat.
+- A raid carries off three quarters of the stock, as much as the fleet has cargo space for.
+  An invasion that wins takes the colony, its buildings and all its stock. Defenses knocked
+  out in a fight take time to repair, and a defender who wins salvages part of the wreckage.
+- Hostile factions raid you, more heavily as time passes and as your defenses grow. A
+  warning comes when a raid launches.
+
+## Goals and tutorial
+
+Fifteen goals in order, each paying resources, from "Build a Mine" through the first raid,
+the first trade run and the second world to "Take every hostile capital", which wins the
+game. You can carry on after, or leave for a new cluster with your stars.
+
+The first eleven goals are the tutorial. A new game opens with a welcome card (Show me how,
+or Skip). While the tutorial runs, a pulsing marker and one short line under the goal point
+at the control to use next. Skip turns the markers off; the goals stay.
+
+## Away
+
+While the game is closed (or its browser tab hidden) for a minute or more, your colonies go
+on building and training and make resources at half pace, for up to a day. What they make
+is put by, up to ten times what your stores hold of each resource, so Depots make room for
+more. On return a card shows how long you were away and what was made; Collect banks it.
+Fleets, battles, raiders, salvage and surges wait for you. The game saves itself.
+
+## Salvage
+
+Every minute or three, while you are looking at a world of yours, salvage comes down near
+where you are looking: a capsule under a pillar of light, with a ring that runs down over 45
+seconds. A click opens it; left alone it is gone. It holds one of:
+
+- Goods (most often): one to two minutes of everything you make.
+- A surge: all you make is doubled for a minute. The bank shows `x2` and the time left.
+- A rush: whatever that colony was building is finished at once.
+
+## Stars
+
+A cluster earns stars: two for each capital taken, one for every three worlds held beyond
+the first. New cluster (top right, click twice, or on the victory card) leaves for a new
+cluster with every star you carry and have won. Each star adds 25% to all you make and 15%
+to your rivals' garrisons. The stars you carry, and those won here, show beside the bank
+once there are any. There is no tutorial in a cluster started with stars.
+
+## View
+
+- Four scales, one wheel: galaxy, cluster map, star system, planet. Zooming past the end of
+  one scale carries on into the next. Systems are drawn as orreries (planets large and close
+  to their star) so a whole system reads at a glance.
+- Planets are painted toys: a few flat colours in clean bands (deep sea, shallows, foam,
+  sand, grass, forest, meadow, rock, snow), rounded coasts, round white clouds that cast
+  shadow, one soft shine on the sea, a dusk-blue night side and town lights on a settled
+  world. Deserts are stepped sand and terracotta, frozen worlds blue-cracked ice, lava
+  worlds a chocolate crust split by orange rivers, barren worlds grey with ringed craters,
+  toxic worlds lime blotted with purple, and giants candy-striped with banded rings.
+- A colony is its buildings, each on its own round plot wherever on the globe it was put,
+  the garrison mustered round the Barracks and ships circling over the Command. A colony
+  with a Shield has a faint bubble over every building; one without has none. Buildings are
+  small against their world: a plot is about a thirtieth of the globe across. Zooming in
+  lands at the Command; a click on the ground turns the camera to land there instead. From
+  far off there is only the world and its owner's colour on the orbit.
+- Coming down to a colony, the clouds part, the camera swings toward the horizon and the
+  world's own sky fills the view behind the buildings: its colour by day, paler at the
+  horizon, red at dusk, and stars at night or where there is no air. The picture's focus
+  narrows to a band across the middle (tilt-shift), so the colony looks like a model.
+- A colony looks like a toy village. Each building stands on a turf terrace walled in stone
+  with small lamps in its owner's colour; Command is a round keep under a tiled witch-hat
+  roof, the Mine a timber headframe beside a cottage, the Farm a glass garden with a
+  windmill, the Reactor a copper kiln, the Depot a red barn, the Market stalls round a
+  landing green, the Barracks a lodge with tents and a campfire. Roofs are tiled in the
+  owner's colour. Models have working parts (turning sails, clock hands, winding wheels,
+  sweeping cranes and guns), glass, and lights that glow, blink and run, brighter at dusk.
+  Surfaces are plain colour, like painted toys: nothing is textured, metal has a soft shine,
+  and a tiled roof shows only its courses. What the camera looks at casts real shadows from
+  its sun, and bright lights bloom.
+- A working colony shows it: smoke from chimneys, embers off fires, glints over Mines, Farms
+  and Reactors, and something adrift in the air that suits the world (petals by day and
+  fireflies by night on a Terran world, spray, dust, snow, embers, spores). A building
+  finished, salvage opened, a goal met or a world taken is marked with confetti, hearts and
+  fireworks. Stars twinkle and now and then one falls.
+- Battles are staged where they happen: drop pods, beams, blasts, lightning from Arc Towers,
+  falling units and buildings, camera shake.
+- The cluster map marks each system with its holder's colour and its skull or trade mark,
+  capitals with a star, battles with a pulse, fleets in flight with their time to arrive,
+  and range rings round home.
+
+## Interface
+
+Only what can be used now is shown. Top left: where you are (click to go back up), the
+worlds of the system in view, the current goal. Top centre: the bank; income is in each
+figure's tip. Top right: home, map, new game, fullscreen, sound. Left: your worlds (when you
+have more than one), fleets that concern you, and on the map who holds how much. Right: the
+world in view, with Trade, Raid, Invade, Colonize or Reinforce as they apply. Bottom: the
+command deck (Build, and Troops and Ships once there is a Barracks and a Shipyard) or the
+fleet planner. Battles of yours show under the bank with Retreat.
+
+Panels are rounded, the colour of cocoa, with a shadow under each and stitching inside the
+larger ones. Buttons are keys that rise under the pointer and sink when pressed. Text is in
+one round face (Fredoka), written in ordinary case. Icons are solid, rounded pictures in
+shades of one colour, each with a shadow under it. Sparkles follow a building being carried
+and loot on its way to the bank, and burst where something is built, queued or collected.
 
 | Input | Action |
 |---|---|
-| Left drag | Orbit the focus |
-| Wheel | Zoom (logarithmic) |
-| Click | Select |
-| Double-click, `Enter` | Travel to the selection |
-| `Esc`, `Backspace` | Clears the selection, else up one scale; closes the help first |
-| `G` | Galaxy view |
-| `H` | Travel home (a planet you hold) |
-| `C` / `V` | Copy a link to the place (the address on the desktop) / travel to the address or link on the clipboard |
+| Left drag | Orbit |
+| Wheel | Zoom, through every scale |
+| Click | Go to a system, world or fleet target; on the world in focus, look at that spot; open salvage |
+| Drag a building tile | Carry a new building onto the world; let go to build it there |
+| Click a tile | Upgrade, pick a new building up (click the ground to set it down), or queue one unit (`Shift`: five) |
+| Right click | Put a carried building back |
+| Right click a unit tile | Take one off the queue |
+| `1` `2` `3` | Build, Troops, Ships |
+| `H` | Home |
+| `Tab` | Next world of yours |
+| `M` | Cluster map |
+| `Esc` | Put a carried building back or close the planner, else back out a level |
 | `P` | Photo mode |
-| `M` | Sound on or off |
-| `F1` | Help |
 | `F11` | Fullscreen |
-| On a surface: `W` `A` `S` `D`, `Space`, `Shift`, right drag | Walk, jetpack, run, look (Planned) |
 
-Keys do nothing while a text field has the keyboard.
+## Saving
 
-## 7. Frontier (online)
+One game, saved on change and every ten seconds: `%APPDATA%\IdleGalaxy\save.json` on the
+desktop, `localStorage` (`idle-galaxy.save.json`) in a browser. New cluster (top right,
+click twice) starts over in a new cluster and keeps your stars.
 
-Built. There is no server: each game holds its own copy of the Frontier and runs its rules
-(`cosmos_proto::state`), saved after every change (browser localStorage, or
-`%APPDATA%\Cosmos` on the desktop). The universe itself is never sent, because every copy
-generates it from the seed, and every address that arrives is checked against the seed.
+## Environment
 
-- **Pilots.** The first run makes a pilot: a secp256k1 key kept on that machine, a colour
-  and a call sign such as `Pilot-3B36`. The pilot's id is the first four bytes of the public
-  key. Clicking the call sign changes it (3 to 16 letters, digits and hyphens, not one
-  already seen); what the pilot found and holds carries the new name.
-- **Other pilots (browser).** Pilots meet through public Nostr relays (relay.damus.io,
-  nos.lol, relay.primal.net, nostr.mom; `?relay=` in the page's link replaces them and
-  `?ns=` the namespace, for tests). Every event is signed (BIP-340) and tagged `cosmos-1`:
-  - a logbook (kind 30078, one per pilot, relays keep the newest): the call sign, up to 400
-    discoveries (named ones first, then the newest) with when and the name, and every claim
-    with when and its base. It is published within 3 seconds of a change.
-  - whereabouts (kind 20780, ephemeral): call sign, position and what they are looking at,
-    every 2 seconds while the page is visible. A pilot unheard for 15 seconds is gone.
-- **Merging.** Another pilot's logbook merges into the local copy. Of two discoveries or
-  claims of the same place the earlier wins (a tie goes to the lower id); nothing dated
-  after its logbook was published counts, and bases that could not have been built are
-  ignored. A pilot whose claim loses is told ("Lost Tidewater: Vega claimed it first").
-  Pilots can lie about their own times: the Frontier trusts its players.
-- **Discovery.** The first pilot to come within a light year of a star or planet after
-  travelling there is its discoverer and can name it once, from the inspector. Names are
-  shown to everyone in place of the catalogue name, which moves to the subtitle. Names are
-  3 to 24 letters, digits, spaces and hyphens.
-- **Claims.** A pilot can claim an unclaimed planet they are orbiting (within a light year).
-  The first claim is free; each further claim costs resources and must lie within jump
-  range of a planet they hold.
-- **Bases.** A claimed planet starts with 3 slots for modules: Extractor (the planet's
-  resource), Solar array (energy, stronger near hot stars), Silo (+500 storage a level),
-  Habitat (+2 slots a level) and Beacon (+50 ly jump range a level). Modules go to level 5.
-  Building or upgrading takes real time: a minute or more at first, hours at the top.
-- **Resources.** Ore, Water, Biomass, Helium-3 and Energy. Production accrues while you are
-  away, up to storage (300 each, more with silos); Collect moves it into your bank. A
-  sound plays when a module finishes.
-- **Jump range.** 80 ly plus 50 ly for each Beacon level, measured from any planet you hold.
-  It limits claims only; travel is free everywhere.
-- **Presence.** Other pilots appear as lights in their colour, eased between updates, with
-  a fading trail, their call sign and what they are looking at. Clicking one selects that
-  place. The Frontier bar says `linking` until a relay answers, then `linked` or how many
-  pilots are online.
-- **The map.** Claimed systems wear a ring in their owner's colour; claimed planets' markers
-  take it too.
-- **Desktop.** The desktop build keeps its Frontier on that machine and meets nobody.
-
-## 8. The browser build
-
-Built. The game runs on a static page (GitHub Pages) as WebAssembly, on Fowlr's web host:
-WebGPU, or WebGL 2 where a browser has no WebGPU, with Web Audio for sound.
-
-- **Page.** A cover with the title, a loading bar over the module and assets, and an "Enter
-  the galaxy" button; sound starts on that click, as browsers require. The cover lifts once
-  the first frames (which bake the galaxy) are drawn.
-- **Links.** The page's link follows where you are (`.../#11YR-021E-01-4`). Opening a link
-  with an address, or pasting one into the address bar, flies there. `C` and the inspector's
-  Copy put that link on the clipboard; `V` reads an address or link pasted into the page.
-- `tools/web/build.sh` builds the site into `out/site`; `tools/web/deploy.sh` publishes it to
-  the `gh-pages` branch.
-
-## 9. Project layout
-
-| Path | Holds |
+| Variable | Effect |
 |---|---|
-| `src/` | The game: a Fowlr module, reloaded while it runs |
-| `crates/cosmos_core` | Seeded generation, noise, orbits, addresses; optimised even in development builds |
-| `crates/cosmos_proto` | The Frontier's requests, rules and state, with merging |
-| `web/` | The browser build: its entry crate and page |
-| `shaders/` | WGSL sources; `assets/shaders/` holds them assembled |
-| `assets/sounds/` | Synthesised sound |
-| `assets/fonts/` | Inter, the interface type |
-| `tools/sfx` | The sound synthesiser |
-| `tools/capture` | Hidden-desktop runs: screenshots, scripted journeys, frame-rate samples |
-| `tools/web` | Browser build and deploy scripts, a local Nostr relay, bot pilots and a headless driver |
-| `fowlr` | A link to the Fowlr checkout the game builds against; `fowlr.rev` names its revision |
-
-## 10. Not in the game
-
-Combat, ship building, trading between players, chat, a mobile layout, VR.
+| `GALAXY_DATA` | Folder for the save instead of `%APPDATA%\IdleGalaxy` |
+| `GALAXY_SEED` | Seed for a new game |
+| `GALAXY_FRESH` | Ignore the save and start a new game |
+| `GALAXY_MUTE` | No sound |
+| `GALAXY_STAGE`, `GALAXY_GOTO`, `GALAXY_CAM`, `GALAXY_PHOTO`, `GALAXY_GALLERY`, `GALAXY_AWAY`, `GALAXY_SALVAGE`, `GALAXY_SURGE`, `GALAXY_STARS` | Set a scene up for captures (`src/lib.rs`) |

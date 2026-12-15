@@ -1,94 +1,85 @@
-# Cosmos
+# Idle Galaxy
 
-**Play: <https://craigrusselltiu.github.io/cosmos/>**
+**Play: <https://craigrusselltiu.github.io/idle-galaxy/>**
 
-Cosmos is a galaxy explorer for the browser. You zoom from a 100,000-light-year spiral down
-to a single planet in one continuous move, with every star and world generated from one
-seed. Claim the worlds you reach, build bases that keep producing while you are away, and
-see other pilots flying in real time. There is no game server: pilots meet through
-public Nostr relays.
+A real-time strategy game for the browser and the desktop. You start on one world in a
+cluster of thirty star systems. Build it up, raise troops and ships, trade with the friendly
+factions, raid the hostile ones for what they have stockpiled, take their worlds, and finish
+by taking every hostile capital. Your colonies keep working while the game is closed, and
+what they made is waiting when you come back.
 
-![Saethaund IV, a claimed ocean world, with another pilot's light and trail passing by](docs/cosmos.jpg)
+![A colony under its own sky, with its fleet overhead](docs/idle-galaxy.jpg)
 
-It runs in any browser with WebGPU or WebGL 2, such as a recent Chrome, Edge, Firefox or
-Safari. Every place has a link, so you can share one:
-<https://craigrusselltiu.github.io/cosmos/#11YR-021E-01-4>.
+It runs in any browser with WebGPU or WebGL 2. The game is saved in the browser's storage,
+so clearing the site's data starts a new game.
 
-> [!NOTE]
-> Your pilot and bases live in this browser's storage, so clearing the site's data starts a
-> new pilot. Your call sign, discoveries, bases and position are public on the relays.
+## How it plays
+
+A short tutorial points at what to press next. It can be skipped.
+
+1. **Build.** Drag a building onto your world and let go: it goes wherever you put it, if
+   the ground suits (a Terran colony builds on dry land, an Ocean colony on open water).
+   Mines, Farms and Reactors make ore, food and energy. Command unlocks more buildings as it
+   rises; nothing is shown before you can use it.
+2. **Arm.** A Barracks trains troops and a Shipyard builds ships. Every kind of world has one
+   building and one unit of its own, so what you can field depends on what you hold.
+3. **Trade.** Factions marked with a green trade mark are friendly: build a Market and send
+   Haulers to their ports for goods. Attack one and it turns hostile for good.
+4. **Raid.** Factions marked with a red skull are hostile. Pick a world, pick Raid or Invade,
+   choose who goes, launch. Fleets fight in orbit, then troops land. Raids bring loot home;
+   invasions keep the world.
+5. **Settle.** A Seeder founds a colony on an empty world, and you build it out the same way.
+6. **Hold.** Hostile factions raid back. Turrets, Batteries, Shields, a Bastion and four
+   special towers (Arc, Railgun, Frost, Repair) keep what you built.
+7. **Come back.** Away, your colonies work at half pace for up to a day and put by up to ten
+   times what your stores hold. While you watch a world of yours, salvage falls on it now and
+   then: click it for goods, a minute of doubled output, or a building finished at once.
+8. **Go again.** Capitals taken and worlds held earn stars. Leave for a new cluster and each
+   star adds 25% to all you make there, against stronger rivals.
 
 ## Controls
 
 | Input | Action |
 |---|---|
 | Left drag | Orbit |
-| Wheel | Zoom toward the pointer |
-| Click | Select |
-| Double-click, `Enter` | Travel to the selection |
-| `Esc`, `Backspace` | Clear the selection, else back out a level |
-| `G` | Galaxy view |
-| `H` | Home: a planet you hold |
-| `C` / `V` | Copy a link to a place / fly to an address or link pasted into the page |
+| Wheel | Zoom from the galaxy down to a colony |
+| Click | Go to a system or world; on your world, look at that spot or open salvage |
+| Drag a building tile | Carry a new building onto the world and let go to build it there |
+| Click a tile | Upgrade, or queue a unit (`Shift`: five; right click: take one off) |
+| `1` `2` `3` | Build, Troops, Ships |
+| `H` / `Tab` | Home / next world of yours |
+| `M` | Cluster map |
+| `Esc` | Back out |
 | `P` | Photo mode |
-| `M` | Sound on or off |
-| `F1` | Help |
 | `F11` | Fullscreen |
 
-Click a breadcrumb to fly back up to it, your call sign to change it, or another pilot to
-select what they are looking at.
-
-## The Frontier
-
-1. **Discover.** Be the first to reach a star or planet and your call sign stays on it. Name
-   it from the inspector.
-2. **Claim.** Claim a planet you are orbiting. The first claim is free; later ones must lie
-   within jump range (80 ly, more with Beacons) of a planet you hold.
-3. **Build.** Extractors mine what the world yields, Solar arrays make energy, Silos store
-   more, Habitats add slots, Beacons reach further. Builds take real time.
-4. **Collect.** Bases keep producing while you are away, up to their storage.
-
-When two pilots claim the same place, the earlier claim wins. The full rules are in
-[SPEC.md](SPEC.md).
+The full rules are in [SPEC.md](SPEC.md).
 
 <details>
 <summary>Build from source</summary>
 
-Cosmos runs on Fowlr, a Rust game engine that is not public yet, so building needs access
-to it: `fowlr/` must point at a Fowlr checkout of the revision in `fowlr.rev`.
+Idle Galaxy runs on Fowlr, a Rust game engine that is not public yet, so building needs
+access to it: `fowlr/` must point at a Fowlr checkout of the revision in `fowlr.rev`.
 
 ```
 fowlr dev .            # the desktop game, reloaded as you edit
 tools/web/build.sh     # the browser build, into out/site
+cargo test --workspace # rules, generation and shader checks
 ```
 
 The browser build needs the `wasm32-unknown-unknown` target and `wasm-bindgen-cli` 0.2.130.
-The desktop build keeps its Frontier on the machine and meets no other pilots. It reads:
+The desktop game reads:
 
 | Variable | Effect |
 |---|---|
-| `COSMOS_DATA` | Folder for the pilot key and the Frontier, default `%APPDATA%\Cosmos` |
-| `COSMOS_ADDR` | An address to start at |
-| `COSMOS_MUTE` | No sound |
-| `COSMOS_GOTO=x,z[,planet[,distance]]` | Start at the first star with three or more planets in the sector at (x, 0, z) kly |
-| `COSMOS_CAM=yaw,pitch,distance` | Start with a fixed camera |
-
-To test the browser build against a local relay and two bot pilots:
-
-```
-cd tools/web && npm install
-node relay.mjs 7447
-node bots.mjs 11YR-021E-01-4 8.0309,0.0576,2.9883
-node drive.mjs ../../out/site out/shots steps.json
-```
-
-`drive.mjs` runs headless Chromium, muted; its header lists the steps it takes. Open the site
-with `?relay=ws://127.0.0.1:7447` to use the local relay. `cargo run -p cosmos_core
---example where -- ADDRESS` prints the star position that `bots.mjs` needs.
+| `GALAXY_DATA` | Folder for the save, default `%APPDATA%\IdleGalaxy` |
+| `GALAXY_SEED` | Seed for a new game |
+| `GALAXY_FRESH` | Ignore the save and start a new game |
+| `GALAXY_MUTE` | No sound |
 
 </details>
 
 ## License
 
-Cosmos has no license yet, so all rights are reserved. The font and Rust crates in the
+Idle Galaxy has no license yet, so all rights are reserved. The font and Rust crates in the
 browser build are listed with their licenses in [THIRD_PARTY.md](THIRD_PARTY.md).

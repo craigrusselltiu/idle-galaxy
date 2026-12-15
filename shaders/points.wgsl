@@ -1,4 +1,4 @@
-// Screen-facing star points (crates/cosmos_core/src/billboard.rs builds the quads).
+// Screen-facing star points (crates/galaxy_core/src/billboard.rs builds the quads).
 // The corner colour carries the star's light; the quad's uv locates the centre.
 #include "color"
 

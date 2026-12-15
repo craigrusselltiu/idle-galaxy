@@ -1,4 +1,5 @@
 //! The page's way into the game: it hands over the assets, then starts the game on a canvas.
+#![cfg(target_arch = "wasm32")]
 
 use wasm_bindgen::prelude::*;
 
@@ -9,12 +10,12 @@ pub fn put_asset(path: &str, bytes: Vec<u8>) {
 
 #[wasm_bindgen]
 pub async fn start(canvas: web_sys::HtmlCanvasElement) -> Result<(), JsValue> {
-    let started = fowlr_runtime::web::start(cosmos::fowlr_module, canvas, Default::default()).await;
+    let started = fowlr_runtime::web::start(idle_galaxy::fowlr_module, canvas, Default::default()).await;
     // A browser build aborts on a panic, so the runtime's own hook (which records a panic for
     // the frame to report) never gets to speak: say it on the console instead.
     std::panic::set_hook(Box::new(|info| {
         let stack = js_sys::Reflect::get(&js_sys::Error::new(""), &"stack".into()).ok().and_then(|s| s.as_string()).unwrap_or_default();
-        web_sys::console::error_1(&format!("cosmos: {info}
+        web_sys::console::error_1(&format!("idle galaxy: {info}
 {stack}").into());
     }));
     fowlr_runtime::web::on_frame(|_, info| FRAMES.with(|f| f.set(info.frames)));

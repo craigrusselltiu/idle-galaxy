@@ -1,4 +1,4 @@
-// Twin of crates/cosmos_core/src/noise.rs: the same values with the same f32 steps.
+// Twin of crates/galaxy_core/src/noise.rs: the same values with the same f32 steps.
 // pcg(0) == 129708002u and pcg(1) == 2831084092u.
 
 fn pcg(v: u32) -> u32 {

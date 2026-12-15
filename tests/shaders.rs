@@ -31,8 +31,8 @@ fn shaders_assemble_and_compile() {
             continue;
         }
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        let (text, _) = cosmos::shaderpp::assemble(&path, &src.join("lib")).unwrap();
-        if std::env::var_os("COSMOS_WRITE_SHADERS").is_some() {
+        let (text, _) = idle_galaxy::shaderpp::assemble(&path, &src.join("lib")).unwrap();
+        if std::env::var_os("GALAXY_WRITE_SHADERS").is_some() {
             std::fs::create_dir_all(Path::new(ROOT).join("assets/shaders")).unwrap();
             std::fs::write(Path::new(ROOT).join("assets/shaders").join(&name), &text).unwrap();
         }
